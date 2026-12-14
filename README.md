@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | ![Треки и избранное](docs/images/library.png) | ![Плеер с обложкой и перемоткой](docs/images/player.png) | ![Управление музыкой в шторке Android](docs/images/system-player.png) |
 
-**[Скачать Unmute 0.16.0 Beta 1 для Android](https://github.com/r4mdevelopment/UNMUTE/releases/download/v0.16.0-beta.1/unmute-0.16.0-beta.1.apk)** · [Помощь](docs/README.md) · [Что нового](https://github.com/r4mdevelopment/UNMUTE/releases) · [Сообщить об ошибке](https://github.com/r4mdevelopment/UNMUTE/issues/new)
+**[Скачать Unmute 0.16.0 Beta 1 для Android](https://github.com/r4mdevelopment/UNMUTE/releases/download/v0.16.0-beta.1/unmute-0.16.0-beta.1.apk)** — [Помощь](docs/README.md) | [Что нового](https://github.com/r4mdevelopment/UNMUTE/releases) | [Сообщить об ошибке](https://github.com/r4mdevelopment/UNMUTE/issues/new)
 
 ## Установка
 
@@ -23,11 +23,12 @@
 
 ## Возможности
 
+- **Поиск → Торренты** для поиска музыки без плейлиста.
+- **Медиатека → Плейлисты → Мне нравится** для переноса списка из Яндекс Музыки.
 - Воспроизведение локальной музыки в фоне, включая FLAC.
 - Поиск по треку, альбому и исполнителю, очередь и избранное.
 - Перенос списков Яндекс Музыки и Spotify, импорт CSV и TXT.
 - [Поиск торрентов](docs/README.md#поиск-торрентов) по треку или альбому, выбор FLAC или MP3 и фоновая загрузка внутри Unmute.
-- Подбор недостающих записей в Internet Archive и сохранение доступных файлов.
 
 > [!NOTE]
 > Это бета-версия. Перенос плейлиста сохраняет названия и исполнителей. Для прослушивания нужны аудиофайлы. [Как найти музыку после переноса](docs/README.md#подбор-аудио-и-flac).
