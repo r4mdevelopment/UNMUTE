@@ -28,15 +28,18 @@ h1{font-size:4.65vw;letter-spacing:-.14vw;line-height:1.06;margin:1.6vw 0 1vw;di
 .times,footer{display:flex;justify-content:space-between;font-size:1.45vw;font-variant-numeric:tabular-nums;color:#fffc}
 footer{bottom:7vh}
 #trackControls button{display:inline-flex;align-items:center;gap:.65vw;padding:.5vw .7vw;background:transparent;border:0;border-radius:0;color:#fffc;font:500 1.4vw/1.2 Arial,sans-serif}
-#trackControls button:focus{outline:.2vw solid #92ffb5;outline-offset:.2vw;background:#92ffb50d;color:#92ffb5}
 #trackControls button:disabled{opacity:.35}
 #trackControls svg{width:1.55vw;height:1.55vw;margin:0;color:inherit;flex:none}
 audio{display:none}
 
 #lyricsActions{margin-left:auto;display:flex;align-items:center;gap:1.35vw}
-#lyricsToggle,#lyricsFullToggle{display:inline-flex;align-items:center;gap:.6vw;max-width:36vw;min-height:2.7vw;padding:.45vw .65vw;border:0;border-radius:0;background:transparent;color:#faf8f3;font:500 1.4vw/1.2 Arial,sans-serif;letter-spacing:0;white-space:nowrap;outline:none}
-#lyricsToggle svg,#lyricsFullToggle svg{width:1.7vw;height:1.7vw;margin:0;color:#92ffb5;flex:none}
-#lyricsToggle:focus,#lyricsFullToggle:focus{outline:.2vw solid #92ffb5;outline-offset:.2vw;background:#92ffb50d;color:#92ffb5}
+#lyricsToggle,#lyricsFullToggle{display:inline-flex;align-items:center;gap:.6vw;max-width:36vw;min-height:2.7vw;padding:.45vw .65vw;border:0;border-radius:0;background:transparent;color:#fffc;font:500 1.4vw/1.2 Arial,sans-serif;letter-spacing:0;white-space:nowrap;outline:none}
+#lyricsToggle svg,#lyricsFullToggle svg{width:1.7vw;height:1.7vw;margin:0;color:inherit;flex:none}
+/* A short underline identifies remote focus without boxing the whole button. */
+#trackControls button,#lyricsActions button{position:relative;outline:none}
+#trackControls button:focus,#lyricsActions button:focus{color:#faf8f3}
+#trackControls button:focus svg,#lyricsActions button:focus svg{color:#92ffb5}
+#trackControls button:focus::after,#lyricsActions button:focus::after{content:"";position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:1.75vw;height:.18vw;background:#92ffb5}
 #lyricsPlain:focus{outline:.2vw solid #92ffb5;outline-offset:.25vw}
 main.with-lyrics #art{width:27vw;height:27vw;max-width:58vh;max-height:58vh;flex:none}
 main.with-lyrics #title,main.with-lyrics #artist{display:none}
@@ -178,6 +181,6 @@ main.with-lyrics .track{margin-bottom:.6vw}
   },40000);
 })(window,document);
 </script>
-<script src="receiver.js?v=track-controls-20261225" onload="unmuteStartup.receiverLoaded()" onerror="unmuteStartup.receiverFailed()"></script>
+<script src="receiver.js?v=focus-accent-20261225" onload="unmuteStartup.receiverLoaded()" onerror="unmuteStartup.receiverFailed()"></script>
 <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js" onload="unmuteStartup.sdkLoaded()" onerror="unmuteStartup.sdkFailed()"></script>
 </html>
