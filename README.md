@@ -2,7 +2,7 @@
 
 Музыкальный плеер для локальной коллекции. Собирайте плейлисты, находите любимые записи по исполнителю и слушайте музыку без интернета.
 
-[![Версия 0.19.0 Beta 26](https://img.shields.io/badge/версия-0.19.0_Beta_26-829FFF)](https://github.com/r4mdevelopment/UNMUTE/releases/tag/v0.19.0-beta.26)
+[![Версия 0.19.0 Beta 27](https://img.shields.io/badge/версия-0.19.0_Beta_27-829FFF)](https://github.com/r4mdevelopment/UNMUTE/releases/tag/v0.19.0-beta.27)
 ![Android 8 и новее](https://img.shields.io/badge/Android-8%2B-82C6A0)
 [![Все выпуски](https://img.shields.io/badge/выпуски-GitHub-333333)](https://github.com/r4mdevelopment/UNMUTE/releases)
 
@@ -10,11 +10,11 @@
 | --- | --- | --- |
 | ![Треки и избранное](docs/images/library.png) | ![Плеер с обложкой и перемоткой](docs/images/player.png) | ![Управление музыкой в шторке Android](docs/images/system-player.png) |
 
-**[Скачать Unmute 0.19.0 Beta 26 для Android](https://github.com/r4mdevelopment/UNMUTE/releases/download/v0.19.0-beta.26/unmute-0.19.0-beta.26.apk)** — [Помощь](docs/README.md) | [Что нового](https://github.com/r4mdevelopment/UNMUTE/releases) | [Сообщить об ошибке](https://github.com/r4mdevelopment/UNMUTE/issues/new)
+**[Скачать Unmute 0.19.0 Beta 27 для Android](https://github.com/r4mdevelopment/UNMUTE/releases/download/v0.19.0-beta.27/unmute-0.19.0-beta.27.apk)** — [Помощь](docs/README.md) | [Что нового](https://github.com/r4mdevelopment/UNMUTE/releases) | [Сообщить об ошибке](https://github.com/r4mdevelopment/UNMUTE/issues/new)
 
 ## Установка
 
-1. Скачать файл `unmute-0.19.0-beta.26.apk` по ссылке выше и открыть его на телефоне. Архивы **Source code** содержат материалы этой страницы.
+1. Скачать файл `unmute-0.19.0-beta.27.apk` по ссылке выше и открыть его на телефоне. Архивы **Source code** содержат материалы этой страницы.
 2. Если Android запросит разрешение на установку из этого источника, проверить адрес загрузки и подтвердить установку.
 3. Открыть **Медиатека → Добавить музыку → Выбрать вручную**, выбрать музыку и нажать на трек для воспроизведения.
 
