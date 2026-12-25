@@ -116,17 +116,55 @@ function write(id, text) {
 }
 function hidden(id, value) { const node=el(id); if (node) node.hidden=value; }
 
+let bootAttempted=false, coreStarted=false, startupStage='SDK';
+function errorClass(error) {
+  const name=error&&error.name;
+  return typeof name==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(name)?name:'Error';
+}
+const reportedOptional=new Set();
+function optional(label,fn) {
+  try {fn();return true;}
+  catch(error) {
+    if(!reportedOptional.has(label)) {
+      reportedOptional.add(label);
+      if(typeof console!=='undefined'&&console.warn)console.warn('Unmute TV optional '+label+' '+errorClass(error));
+    }
+    return false;
+  }
+}
+function startupFailure(error) {
+  const detail=startupStage+' / '+errorClass(error);
+  write('state','Ошибка запуска Google Cast · '+detail);
+  write('title','Не удалось подключиться');
+  if(typeof console!=='undefined'&&console.error)console.error('Unmute TV startup '+detail);
+}
 function start() {
-  const caf=cast.framework;
+  startupStage='CONTEXT';
+  const caf=window.cast.framework;
   const context=caf.CastReceiverContext.getInstance();
   const player=context.getPlayerManager();
+  startupStage='OPTIONS';
   const namespace='urn:x-cast:app.unmute.remote';
   const options=new caf.CastReceiverOptions();
   options.customNamespaces={ [namespace]:caf.system.MessageType.STRING, [lyricsNS]:caf.system.MessageType.STRING };
-  const cmd=caf.messages.Command;
-  player.setSupportedMediaCommands(cmd.PAUSE|cmd.SEEK|cmd.QUEUE_NEXT|cmd.QUEUE_PREV,true);
   let current, snapshot, snapshotKey, pages=[], page=0, showLyrics=true;
   let requestAttempts=0, requestAfter=0, disconnected=false;
+  let lyricsListenerInstalled=false, connectedInstalled=false, disconnectedInstalled=false;
+  let hookAttempts=0, hooksAfter=0;
+  const eventType=caf.system.EventType;
+  // READY is best-effort: a synchronous READY while start() is on the stack
+  // is handled by the post-start installation. No extension may stop the core.
+  if(eventType&&eventType.READY&&typeof context.addEventListener==='function') {
+    optional('ready-listener',()=>context.addEventListener(eventType.READY,()=>{
+      if(coreStarted) {hookAttempts=0;hooksAfter=0;ensureLyricsHooks(true);}
+    }));
+  }
+  startupStage='START';
+  context.start(options);
+  coreStarted=true;
+
+  const cmd=caf.messages&&caf.messages.Command||{};
+  optional('media-commands',()=>player.setSupportedMediaCommands(cmd.PAUSE|cmd.SEEK|cmd.QUEUE_NEXT|cmd.QUEUE_PREV,true));
   const activeId=()=>{
     const media=player.getMediaInformation();
     return player.getPlayerState()!=='IDLE' && media && typeof media.contentId==='string' &&
@@ -180,7 +218,7 @@ function start() {
   }
   function requestLyrics(force=false) {
     const id=activeId(), now=Date.now();
-    if (!id || id!==current || disconnected || (!force && (snapshot || requestAttempts>=4 || now<requestAfter))) return;
+    if (!lyricsListenerInstalled || !id || id!==current || disconnected || (!force && (snapshot || requestAttempts>=4 || now<requestAfter))) return;
     requestAttempts++;
     requestAfter=now+2000;
     try { context.sendCustomMessage(lyricsNS,undefined,JSON.stringify({v:1,type:'request',contentId:id})); }
@@ -225,28 +263,49 @@ function start() {
     else if (value.mode==='timed') {write('lyricsPage','');write('lyricsPageCounter','');syncTimed();}
     if (value.mode!=='none' && first) focusWithoutScroll(el('lyricsToggle'));
   }
-  if(typeof context.addCustomMessageListener==='function') context.addCustomMessageListener(lyricsNS,acceptLyrics);
-  const eventType=caf.system.EventType;
-  if(eventType&&typeof context.addEventListener==='function') {
-    if(eventType.SENDER_CONNECTED) context.addEventListener(eventType.SENDER_CONNECTED,()=>{
-      disconnected=false; syncTrack(); requestAttempts=0; requestAfter=0; requestLyrics(true);
-    });
-    if(eventType.SENDER_DISCONNECTED) context.addEventListener(eventType.SENDER_DISCONNECTED,event=>{
-      // No previous text survives a sender disconnect. Other connected senders can refresh it.
-      const senders=typeof context.getSenders==='function'?context.getSenders():[];
-      disconnected=!Array.isArray(senders)||!senders.some(s=>s.id!==event.senderId);
-      clearLyrics();
-      if(!disconnected) requestLyrics(true);
-    });
+  function ensureLyricsHooks(force=false) {
+    if(!coreStarted)return;
+    const now=Date.now();
+    const hasEvents=eventType&&typeof context.addEventListener==='function';
+    const needsMessage=!lyricsListenerInstalled&&typeof context.addCustomMessageListener==='function';
+    const needsConnected=hasEvents&&eventType.SENDER_CONNECTED&&!connectedInstalled;
+    const needsDisconnected=hasEvents&&eventType.SENDER_DISCONNECTED&&!disconnectedInstalled;
+    if(!needsMessage&&!needsConnected&&!needsDisconnected)return;
+    if(!force&&(hookAttempts>=10||now<hooksAfter))return;
+    hookAttempts++;hooksAfter=now+1000;
+    // Both namespaces were declared in explicit start options. Some CAF versions
+    // reject addCustomMessageListener until READY; retry only this optional hook.
+    if(needsMessage) {
+      lyricsListenerInstalled=optional('lyrics-listener',()=>context.addCustomMessageListener(lyricsNS,event=>
+        optional('lyrics-message',()=>acceptLyrics(event))));
+      if(lyricsListenerInstalled) {
+        requestAttempts=0;requestAfter=0;
+        if(current)optional('lyrics-request',()=>requestLyrics(true));
+      }
+    }
+    if(needsConnected)connectedInstalled=optional('sender-connected-listener',()=>context.addEventListener(eventType.SENDER_CONNECTED,()=>
+      optional('sender-connected',()=>{
+        disconnected=false;syncTrack();requestAttempts=0;requestAfter=0;requestLyrics(true);
+      })));
+    if(needsDisconnected)disconnectedInstalled=optional('sender-disconnected-listener',()=>context.addEventListener(eventType.SENDER_DISCONNECTED,event=>
+      optional('sender-disconnected',()=>{
+        // No previous text survives a sender disconnect. Other connected senders can refresh it.
+        const senders=typeof context.getSenders==='function'?context.getSenders():[];
+        disconnected=!Array.isArray(senders)||!senders.some(s=>s.id!==event.senderId);
+        clearLyrics();if(!disconnected)requestLyrics(true);
+      })));
   }
+  ensureLyricsHooks(true);
   function toggleLyrics() {
     if(!snapshot||snapshot.mode==='none') return;
     showLyrics=!showLyrics; renderPanel();
     if(snapshot.mode==='timed') syncTimed(); else if(snapshot.mode==='plain') renderPage();
     focusWithoutScroll(el('lyricsToggle'));
   }
-  const toggle=el('lyricsToggle');
-  if(toggle) toggle.addEventListener('click',toggleLyrics);
+  optional('lyrics-toggle',()=>{
+    const toggle=el('lyricsToggle');
+    if(toggle)toggle.addEventListener('click',toggleLyrics);
+  });
   lyricsEnter=()=>!!snapshot&&snapshot.mode!=='none'&&
     (document.activeElement===el('lyricsToggle') ||
       (showLyrics&&snapshot.mode==='plain'&&document.activeElement===el('lyricsPlain')));
@@ -269,6 +328,7 @@ function start() {
     }
   }
   function refresh() {
+    ensureLyricsHooks();
     syncTrack();
     if(!current) {
       write('state','Ожидание');write('time','0:00');write('duration','–:––');
@@ -358,7 +418,8 @@ function start() {
     }
   }
   if(seekEvent&&typeof player.addEventListener==='function'&&typeof setTimeout==='function'&&typeof clearTimeout==='function') {
-    try {player.addEventListener(seekEvent,nativeSeek);observeNative=true;} catch (_) {}
+    observeNative=optional('native-seek-listener',()=>player.addEventListener(seekEvent,event=>
+      optional('native-seek-event',()=>nativeSeek(event))));
   }
   function seekControl(offset) {
     const s=seekState();
@@ -377,17 +438,25 @@ function start() {
     },SEEK_DELAY);
     waiting.push(ticket);
   }
-  controlKey=key=>{
+  controlKey=key=>optional('remote-control',()=>{
     if(key==='Left'||key==='Right')seekControl(key==='Left'?-10:10);
     else lyricsControl(key);
-  };
-  context.start(options);
-  setInterval(refresh,400);
+  });
+  setInterval(()=>optional('refresh',refresh),400);
 }
-function boot() {
-  if(window.cast&&cast.framework&&cast.framework.CastReceiverContext) {
-    try {start();} catch (_) {write('state','Unmute TV');}
+function boot(final=false) {
+  if(bootAttempted)return;
+  if(!window.cast||!window.cast.framework||!window.cast.framework.CastReceiverContext) {
+    if(final) {bootAttempted=true;startupStage='SDK';startupFailure(new Error('SDK unavailable'));}
+    return;
+  }
+  bootAttempted=true;
+  try {start();}
+  catch(error) {
+    if(coreStarted)optional('post-start',()=>{throw error;});
+    else startupFailure(error);
   }
 }
-if(window.cast&&cast.framework&&cast.framework.CastReceiverContext)boot();
-else window.addEventListener('load',boot,{once:true});
+// SDK script onload boots immediately; window load is a fallback only.
+if(window.cast&&window.cast.framework&&window.cast.framework.CastReceiverContext)boot();
+window.addEventListener('load',()=>boot(true),{once:true});
