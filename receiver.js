@@ -9,11 +9,13 @@ const LYRIC_BYTES = 32768;
 const held = new Map();
 let controlKey = () => {};
 let lyricsEnter = () => false;
-let enterCaptured = false;
+let lyricsBack = () => false;
+let enterCaptured = false, backCaptured = false;
 function keyName(event) {
   const aliases = {ArrowLeft:'Left',ArrowRight:'Right',ArrowUp:'Up',ArrowDown:'Down',
-    Left:'Left',Right:'Right',Up:'Up',Down:'Down',Enter:'Enter',Accept:'Enter'};
-  return aliases[event.key] || ({37:'Left',38:'Up',39:'Right',40:'Down',13:'Enter',23:'Enter'})[event.keyCode];
+    Left:'Left',Right:'Right',Up:'Up',Down:'Down',Enter:'Enter',Accept:'Enter',
+    Escape:'Back',Esc:'Back',Back:'Back',BrowserBack:'Back',GoBack:'Back'};
+  return aliases[event.key] || ({37:'Left',38:'Up',39:'Right',40:'Down',13:'Enter',23:'Enter',27:'Back',461:'Back'})[event.keyCode];
 }
 function consume(event) {
   event.preventDefault();
@@ -23,10 +25,16 @@ function consume(event) {
 function handleKeyDown(event) {
   const key = keyName(event);
   if (!key || (key === 'Enter' && !lyricsEnter())) return;
+  const now = Date.now(), previous = held.get(key);
+  if(key==='Back'&&!lyricsBack()) {
+    // Consume a duplicate/repeat of the same closing press, not another real Back.
+    if(backCaptured&&(event.repeat||(previous!==undefined&&now-previous<220))) {consume(event);return;}
+    backCaptured=false;held.delete(key);return;
+  }
   if (key === 'Enter') enterCaptured = true;
+  if (key === 'Back') backCaptured = true;
   consume(event);
   if (event.repeat) return;
-  const now = Date.now(), previous = held.get(key);
   // Some TVs omit keyup. Permit a later deliberate press, but reject adjacent
   // duplicate keydown events when the matching key is still held.
   if (previous !== undefined && now - previous < 220) return;
@@ -35,14 +43,17 @@ function handleKeyDown(event) {
 }
 function handleKeyUp(event) {
   const key = keyName(event);
-  if (!key || (key === 'Enter' && !enterCaptured && !lyricsEnter())) return;
+  if (!key || (key === 'Enter' && !enterCaptured && !lyricsEnter()) ||
+      (key==='Back'&&!backCaptured&&!lyricsBack())) return;
   consume(event);
   held.delete(key);
   if (key === 'Enter') enterCaptured = false;
+  if (key === 'Back') backCaptured = false;
 }
 function handleKeyPress(event) {
   const key = keyName(event);
-  if (key && (key !== 'Enter' || enterCaptured || lyricsEnter())) consume(event);
+  if (key && (key !== 'Enter' || enterCaptured || lyricsEnter()) &&
+      (key!=='Back'||backCaptured||lyricsBack())) consume(event);
 }
 window.addEventListener('keydown', handleKeyDown, true);
 window.addEventListener('keyup', handleKeyUp, true);
@@ -134,7 +145,7 @@ function optional(label,fn) {
 }
 function startupFailure(error) {
   const detail=startupStage+' / '+errorClass(error);
-  write('state','Ошибка запуска Google Cast · '+detail);
+  write('state','Ошибка запуска Google Cast — '+detail);
   write('title','Не удалось подключиться');
   if(typeof console!=='undefined'&&console.error)console.error('Unmute TV startup '+detail);
 }
@@ -148,6 +159,10 @@ function start() {
   const options=new caf.CastReceiverOptions();
   options.customNamespaces={ [namespace]:caf.system.MessageType.STRING, [lyricsNS]:caf.system.MessageType.STRING };
   let current, snapshot, snapshotKey, pages=[], page=0, showLyrics=true;
+  let fullOpen=false, fullRows=[], fullSelection=-1, fullRenderKey='', fullPlayingIndex=-2;
+  let rollingIndex, rollingPosition, rollingAt=0, rollingEffects=[], rollingGhost;
+  const ROLL_MS=240, ROLL_EASING='cubic-bezier(0.4, 0, 0.2, 1)';
+  const rollIds=['lyricsPrevious','lyricsCurrent','lyricsNext'];
   let requestAttempts=0, requestAfter=0, disconnected=false;
   let lyricsListenerInstalled=false, connectedInstalled=false, disconnectedInstalled=false;
   let hookAttempts=0, hooksAfter=0;
@@ -170,49 +185,230 @@ function start() {
     return player.getPlayerState()!=='IDLE' && media && typeof media.contentId==='string' &&
       media.contentId.length>0 && media.contentId.length<=1024 ? media.contentId : undefined;
   };
+  function renderPlaybackState() {
+    const state=player.getPlayerState();
+    if(showLyrics&&snapshot&&snapshot.mode!=='none') {
+      const label=fullOpen&&snapshot.mode==='timed'?'Полный текст':'Текст песни';
+      const suffix=state==='PAUSED'?' — Пауза':(state==='BUFFERING'||state==='LOADING')?' — Загрузка':'';
+      write('state',label+suffix);
+    } else write('state',({PLAYING:'Сейчас играет',PAUSED:'Пауза',BUFFERING:'Загрузка',IDLE:'Ожидание'})[state]||'Google Cast');
+  }
   function renderPanel() {
     const available=!!snapshot && snapshot.mode!=='none';
     const visible=available && showLyrics;
+    const timed=visible&&snapshot.mode==='timed', fullVisible=timed&&fullOpen;
+    if(!timed||fullVisible)resetRolling();
     hidden('lyricsToggle',!available);
     hidden('lyricsPanel',!visible);
-    hidden('lyricsTimed',!visible || snapshot.mode!=='timed');
+    hidden('title',visible);hidden('artist',visible);
+    hidden('lyricsTimed',!timed||fullVisible);
     hidden('lyricsPlain',!visible || snapshot.mode!=='plain');
+    hidden('lyricsFullToggle',!timed);
+    hidden('lyricsFullPanel',!fullVisible);
+    hidden('lyricsHelp',!visible||(!fullVisible&&snapshot.mode!=='plain'));
+    const fullToggle=el('lyricsFullToggle');
+    if(fullToggle) {
+      fullToggle.setAttribute('aria-expanded',String(!!fullVisible));
+      write('lyricsFullLabel',fullVisible?'Свернуть (OK)':'Весь текст (OK)');
+    }
     const main=el('player');
     if (main) main.classList.toggle('with-lyrics',visible);
     const toggle=el('lyricsToggle');
     if (toggle) {
       toggle.setAttribute('aria-pressed',String(visible));
-      write('lyricsToggleLabel',visible?'Скрыть текст · OK':'Текст · OK');
+      write('lyricsToggleLabel',visible?'Скрыть текст (OK)':'Текст (OK)');
     }
     if (!available) {
       const focused=document.activeElement;
-      if ((focused===toggle || focused===el('lyricsPlain')) && focused && focused.blur) focused.blur();
-      write('lyricsCurrent',''); write('lyricsNext','');
+      if ((focused===toggle || focused===el('lyricsPlain') || focused===el('lyricsFullToggle') ||
+          focused===el('lyricsFullPanel')) && focused && focused.blur) focused.blur();
+      write('lyricsPrevious','');write('lyricsCurrent','');write('lyricsNext','');
       write('lyricsPage',''); write('lyricsPageCounter',''); write('lyricsHelp','');
     } else {
-      write('lyricsHelp',snapshot.mode==='plain'?'↓ / ↑ — страницы · OK — к кнопке':'↑ / ↓ — к кнопке текста');
+      write('lyricsHelp',snapshot.mode==='plain'?'↓ / ↑ — страницы, OK — к кнопке':
+        fullVisible?'↑ / ↓ — строка, OK — перейти, Назад — свернуть':'');
     }
+    renderPlaybackState();
   }
   function renderPage() {
     page=Math.max(0,Math.min(pages.length-1,page));
     write('lyricsPage',pages[page]||'');
     write('lyricsPageCounter',pages.length?(page+1)+' / '+pages.length:'');
   }
-  function syncTimed() {
-    if (!snapshot || snapshot.mode!=='timed') return;
+  function timedIndex() {
+    if(!snapshot||snapshot.mode!=='timed')return -1;
     const pos=player.getCurrentTimeSec();
-    if (!Number.isFinite(pos)) return;
-    const ms=Math.max(0,pos)*1000, lines=snapshot.lines;
+    if(!Number.isFinite(pos))return -1;
+    const ms=Math.max(0,pos)*1000,lines=snapshot.lines;
     let lo=0,hi=lines.length;
     while(lo<hi) {
       const mid=(lo+hi)>>1;
-      if(lines[mid].timeMs<=ms) lo=mid+1; else hi=mid;
+      if(lines[mid].timeMs<=ms)lo=mid+1;else hi=mid;
     }
-    write('lyricsCurrent',lo>0?lines[lo-1].text:'');
-    write('lyricsNext',lo<lines.length?lines[lo].text:'');
+    return lo-1;
+  }
+  function emptyFullRows() {
+    const rows=el('lyricsRows'),panel=el('lyricsFullPanel');
+    if(rows)while(rows.firstChild)rows.removeChild(rows.firstChild);
+    if(panel)panel.removeAttribute('aria-activedescendant');
+    write('lyricsFullCounter','');fullRenderKey='';fullPlayingIndex=-2;
+  }
+  function resetFull() {
+    fullOpen=false;fullRows=[];fullSelection=-1;emptyFullRows();
+  }
+  function renderFull(playingIndex=timedIndex()) {
+    if(!fullOpen||!fullRows.length)return;
+    const rows=el('lyricsRows'),panel=el('lyricsFullPanel');
+    if(!rows||!panel)return;
+    fullSelection=Math.max(0,Math.min(fullRows.length-1,fullSelection));
+    const playing=playingIndex>=0?snapshot.lines[playingIndex]:undefined;
+    const start=Math.max(0,Math.min(fullRows.length-5,fullSelection-2));
+    const end=Math.min(fullRows.length,start+5);
+    const key=[start,fullSelection].join(':');
+    function styleRow(row,i) {
+      const selected=i===fullSelection,isCurrent=fullRows[i]===playing;
+      row.className='lyric-row'+(selected?' selected':'')+(isCurrent?' current':'');
+      row.setAttribute('aria-selected',String(selected));
+      if(isCurrent)row.setAttribute('aria-current','true');else row.removeAttribute('aria-current');
+    }
+    if(key===fullRenderKey) {
+      // Retain row nodes so CSS softly changes the playing cue's color without
+      // stealing the user's selected timestamp or moving the selected window.
+      if(playingIndex!==fullPlayingIndex) {
+        for(let i=0;i<rows.children.length;i++)styleRow(rows.children[i],start+i);
+        fullPlayingIndex=playingIndex;
+      }
+      return;
+    }
+    emptyFullRows();
+    fullRenderKey=key;fullPlayingIndex=playingIndex;
+    for(let i=start;i<end;i++) {
+      const line=fullRows[i];
+      const row=document.createElement('div'), stamp=document.createElement('span'), text=document.createElement('span');
+      row.id='lyric-row-'+i;
+      row.setAttribute('role','option');styleRow(row,i);
+      stamp.className='lyric-stamp';stamp.textContent=clock(line.timeMs/1000);
+      text.className='lyric-line';text.textContent=line.text;
+      row.appendChild(stamp);row.appendChild(text);rows.appendChild(row);
+    }
+    panel.setAttribute('aria-activedescendant','lyric-row-'+fullSelection);
+    write('lyricsFullCounter',(fullSelection+1)+' / '+fullRows.length);
+  }
+  function removeRollingGhost(ghost=rollingGhost) {
+    if(ghost&&ghost.parentNode)ghost.parentNode.removeChild(ghost);
+    if(rollingGhost===ghost)rollingGhost=undefined;
+  }
+  function stopRollingEffects() {
+    const effects=rollingEffects;rollingEffects=[];
+    for(const animation of effects)try{animation.cancel();}catch(_){}
+    removeRollingGhost();
+  }
+  function resetRolling() {
+    stopRollingEffects();rollingIndex=undefined;rollingPosition=undefined;rollingAt=0;
+  }
+  function reducedMotion() {
+    try{return typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;}
+    catch(_){return true;}
+  }
+  function measured(node) {
+    const rect=node.getBoundingClientRect();
+    if(![rect.top,rect.left,rect.width,rect.height].every(Number.isFinite)||rect.width<=0||rect.height<=0)throw new Error('Empty lyrics geometry');
+    const style=typeof window.getComputedStyle==='function'?window.getComputedStyle(node):null;
+    return {top:rect.top,left:rect.left,width:rect.width,height:rect.height,color:style&&style.color,
+      opacity:style&&Number.isFinite(Number(style.opacity))?Number(style.opacity):1};
+  }
+  function runRoll(node,frames,ghost) {
+    const animation=node.animate(frames,{duration:ROLL_MS,easing:ROLL_EASING,fill:'none'});
+    rollingEffects.push(animation);
+    animation.onfinish=()=>{
+      const index=rollingEffects.indexOf(animation);
+      if(index>=0)rollingEffects.splice(index,1);
+      if(ghost)removeRollingGhost(ghost);
+    };
+  }
+  function rollCompact(index,lines,position) {
+    const now=Date.now(),elapsed=Math.max(0,now-rollingAt)/1000;
+    const same=index===rollingIndex;
+    const delta=position-rollingPosition;
+    // As on Android, animate only the next natural cue, keyed by its index
+    // (even duplicate text). A seek/jump or newly opened view snaps immediately.
+    const natural=!same&&rollingIndex!==undefined&&index===rollingIndex+1&&
+      Number.isFinite(delta)&&delta>=0&&delta<=Math.max(.9,elapsed+.6)&&player.getPlayerState()==='PLAYING';
+    rollingPosition=position;rollingAt=now;
+    if(same) {
+      if(reducedMotion()||player.getPlayerState()!=='PLAYING')stopRollingEffects();
+      return;
+    }
+    const panel=el('lyricsTimed'),nodes=rollIds.map(el);
+    const canRoll=natural&&!reducedMotion()&&panel&&!panel.hidden&&
+      typeof panel.getBoundingClientRect==='function'&&
+      nodes.every(node=>node&&typeof node.animate==='function'&&typeof node.getBoundingClientRect==='function');
+    let before,area,oldPast;
+    if(canRoll)try {
+      area=measured(panel);before=nodes.map(measured);oldPast=nodes[0].textContent;
+    } catch(_){before=undefined;}
+    stopRollingEffects();
+    rollingIndex=index;
+    // Keep an empty active cue empty; no protected text is retrieved or inferred.
+    write('lyricsPrevious',index>0?lines[index-1].text:'');
+    write('lyricsCurrent',index>=0?lines[index].text:'');
+    write('lyricsNext',index+1<lines.length?lines[index+1].text:'');
+    if(!before)return;
+    try {
+      const after=nodes.map(measured),pastOffset=before[1].top-after[0].top,
+        activeOffset=before[2].top-after[1].top;
+      // The arriving cue starts at its exact old preview position, including
+      // wrapped-line geometry. Roles use identical font metrics, no scale.
+      const move=(node,from,prior,target)=>runRoll(node,[
+        {transform:'translateY('+from+'px)',color:prior.color||target.color,opacity:prior.opacity},
+        {transform:'translateY(0px)',color:target.color,opacity:1}
+      ]);
+      if(oldPast) {
+        const ghost=document.createElement('div');
+        ghost.className='lyricsRollingGhost';ghost.textContent=oldPast;
+        ghost.setAttribute('aria-hidden','true');
+        Object.assign(ghost.style,{top:(before[0].top-area.top)+'px',left:(before[0].left-area.left)+'px',
+          width:before[0].width+'px',height:before[0].height+'px'});
+        panel.appendChild(ghost);rollingGhost=ghost;
+        if(typeof ghost.animate==='function')runRoll(ghost,[
+          {transform:'translateY(0px)',opacity:before[0].opacity,color:before[0].color||'rgba(255,255,255,.42)'},
+          {transform:'translateY('+(-Math.max(before[0].height,Math.abs(pastOffset)))+'px)',opacity:0}
+        ],ghost);
+        else removeRollingGhost(ghost);
+      }
+      move(nodes[0],pastOffset,before[1],after[0]);
+      move(nodes[1],activeOffset,before[2],after[1]);
+      runRoll(nodes[2],[
+        {transform:'translateY('+activeOffset+'px)',opacity:0},
+        {transform:'translateY(0px)',opacity:1}
+      ]);
+    }catch(_){stopRollingEffects();}
+  }
+  function syncTimed() {
+    if(!showLyrics||!snapshot||snapshot.mode!=='timed')return;
+    const i=timedIndex();
+    if(fullOpen){renderFull(i);return;}
+    const pos=player.getCurrentTimeSec();
+    rollCompact(i,snapshot.lines,Number.isFinite(pos)?Math.max(0,pos):0);
+  }
+  function toggleFull() {
+    if(!showLyrics||!snapshot||snapshot.mode!=='timed'||!fullRows.length)return;
+    if(activeId()!==current){syncTrack();return;}
+    const button=el('lyricsFullToggle'),panel=el('lyricsFullPanel');
+    fullOpen=!fullOpen;
+    if(fullOpen) {
+      // Select the nearest nonblank cue at/before playback; before the first
+      // timestamp select the first row. Later ticks update current, not selection.
+      const pos=player.getCurrentTimeSec(),ms=Number.isFinite(pos)?Math.max(0,pos)*1000:0;
+      fullSelection=0;
+      while(fullSelection+1<fullRows.length&&fullRows[fullSelection+1].timeMs<=ms)fullSelection++;
+      fullRenderKey='';renderPanel();renderFull();focusWithoutScroll(panel);
+    } else {
+      renderPanel();emptyFullRows();syncTimed();focusWithoutScroll(button);
+    }
   }
   function clearLyrics() {
-    snapshot=undefined; snapshotKey=undefined; pages=[]; page=0;
+    snapshot=undefined; snapshotKey=undefined; pages=[]; page=0;resetFull();resetRolling();
     requestAttempts=0; requestAfter=0;
     renderPanel();
   }
@@ -256,10 +452,14 @@ function start() {
     const signature=JSON.stringify(value);
     if(signature===snapshotKey) return;
     const first=!snapshot||snapshot.mode==='none';
+    const oldFull=fullOpen;
+    resetFull();resetRolling();
     snapshot=value; snapshotKey=signature;
     pages=value.mode==='plain'?plainPages(value.text):[];
+    fullRows=value.mode==='timed'?value.lines.filter(line=>!!line.text):[];
     page=0; renderPanel();
-    if (value.mode==='plain') {write('lyricsCurrent','');write('lyricsNext','');renderPage();}
+    if(oldFull&&value.mode!=='none')focusWithoutScroll(el('lyricsToggle'));
+    if (value.mode==='plain') {write('lyricsPrevious','');write('lyricsCurrent','');write('lyricsNext','');renderPage();}
     else if (value.mode==='timed') {write('lyricsPage','');write('lyricsPageCounter','');syncTimed();}
     if (value.mode!=='none' && first) focusWithoutScroll(el('lyricsToggle'));
   }
@@ -298,32 +498,55 @@ function start() {
   ensureLyricsHooks(true);
   function toggleLyrics() {
     if(!snapshot||snapshot.mode==='none') return;
-    showLyrics=!showLyrics; renderPanel();
+    if(activeId()!==current){syncTrack();return;}
+    showLyrics=!showLyrics;
+    if(!showLyrics) {fullOpen=false;fullSelection=-1;emptyFullRows();}
+    renderPanel();
     if(snapshot.mode==='timed') syncTimed(); else if(snapshot.mode==='plain') renderPage();
     focusWithoutScroll(el('lyricsToggle'));
   }
   optional('lyrics-toggle',()=>{
     const toggle=el('lyricsToggle');
     if(toggle)toggle.addEventListener('click',toggleLyrics);
+    const fullToggle=el('lyricsFullToggle');
+    if(fullToggle)fullToggle.addEventListener('click',toggleFull);
   });
   lyricsEnter=()=>!!snapshot&&snapshot.mode!=='none'&&
     (document.activeElement===el('lyricsToggle') ||
-      (showLyrics&&snapshot.mode==='plain'&&document.activeElement===el('lyricsPlain')));
+      (showLyrics&&snapshot.mode==='plain'&&document.activeElement===el('lyricsPlain')) ||
+      (showLyrics&&snapshot.mode==='timed'&&
+        (document.activeElement===el('lyricsFullToggle')||(fullOpen&&document.activeElement===el('lyricsFullPanel')))));
+  lyricsBack=()=>!!snapshot&&snapshot.mode==='timed'&&showLyrics&&fullOpen;
   function lyricsControl(key) {
-    if(!snapshot||snapshot.mode==='none') return;
-    const plain=el('lyricsPlain'), toggle=el('lyricsToggle');
+    if(!snapshot||snapshot.mode==='none')return;
+    if(activeId()!==current){syncTrack();return;}
+    const plain=el('lyricsPlain'),toggle=el('lyricsToggle'),
+      fullToggle=el('lyricsFullToggle'),fullPanel=el('lyricsFullPanel'),focused=document.activeElement;
+    if(key==='Back') {
+      if(fullOpen)toggleFull();
+      return;
+    }
     if(key==='Enter') {
-      if(document.activeElement===plain) focusWithoutScroll(toggle);
-      else if(document.activeElement===toggle) toggleLyrics();
+      if(focused===plain)focusWithoutScroll(toggle);
+      else if(focused===toggle)toggleLyrics();
+      else if(showLyrics&&snapshot.mode==='timed'&&focused===fullToggle)toggleFull();
+      else if(showLyrics&&fullOpen&&focused===fullPanel)seekSelectedLyric();
       return;
     }
     if(key==='Up'||key==='Down') {
       if(showLyrics&&snapshot.mode==='plain') {
-        if(document.activeElement===plain) {
-          if(key==='Up'&&page===0) focusWithoutScroll(toggle);
+        if(focused===plain) {
+          if(key==='Up'&&page===0)focusWithoutScroll(toggle);
           else {page+=key==='Up'?-1:1;renderPage();}
-        } else if(key==='Down'&&document.activeElement===toggle) focusWithoutScroll(plain);
+        } else if(key==='Down'&&focused===toggle)focusWithoutScroll(plain);
         else focusWithoutScroll(toggle);
+      } else if(showLyrics&&snapshot.mode==='timed'&&fullToggle) {
+        if(fullOpen&&focused===fullPanel) {
+          if(key==='Up'&&fullSelection===0)focusWithoutScroll(fullToggle);
+          else {fullSelection=Math.max(0,Math.min(fullRows.length-1,fullSelection+(key==='Up'?-1:1)));renderFull();}
+        } else if(fullOpen&&focused===fullToggle&&key==='Down')focusWithoutScroll(fullPanel);
+        else if(focused===fullToggle)focusWithoutScroll(toggle);
+        else focusWithoutScroll(fullToggle);
       } else focusWithoutScroll(toggle);
     }
   }
@@ -339,7 +562,7 @@ function start() {
     const raw=player.getCurrentTimeSec();
     const position=Number.isFinite(raw)?Math.max(0,raw):0;
     const total=player.getDurationSec()||media.duration, valid=Number.isFinite(total)&&total>0;
-    write('state',({PLAYING:'Сейчас играет',PAUSED:'Пауза',BUFFERING:'Загрузка',IDLE:'Ожидание'})[player.getPlayerState()]||'Google Cast');
+    renderPlaybackState();
     write('time',clock(position)); write('duration',valid?clock(total):'–:––');
     const progress=el('progress');if(progress)progress.style.width=(valid?Math.min(100,position*100/total):0)+'%';
     requestLyrics();
@@ -360,6 +583,29 @@ function start() {
       ? {id:media.contentId,position,duration} : undefined;
   }
   const clip=(position,duration)=>Math.max(0,Math.min(Math.max(0,duration-.25),position));
+  function seekSelectedLyric() {
+    const line=fullRows[fullSelection],s=seekState();
+    if(!fullOpen||!line||!s||s.id!==current||activeId()!==current)return;
+    const seconds=line.timeMs/1000;
+    // Reject invalid/out-of-track timestamps; valid cues at the very end are
+    // clipped just before completion so they cannot advance the queue.
+    if(!Number.isFinite(seconds)||seconds<0||seconds>=s.duration)return;
+    const target=clip(seconds,s.duration);
+    // An explicit absolute seek supersedes pending relative DOM fallback even
+    // if the selected cue is already at the current position.
+    for(const ticket of waiting.splice(0))clearTimeout(ticket.timer);
+    nativeRecent.length=0;pendingSeek=undefined;
+    if(target===s.position)return;
+    try {
+      const now=Date.now();
+      issuingSeek=true;ownSeek={id:s.id,target,time:now};
+      resetRolling();
+      player.seek(target); // CAF preserves PLAYING/PAUSED; never call play/skip.
+      pendingSeek={id:s.id,position:s.position,duration:s.duration,target,time:now};
+    } catch(_) {ownSeek=undefined;pendingSeek=undefined;}
+    finally {issuingSeek=false;}
+    syncTimed();
+  }
   function seekBy(offset,id) {
     const s=seekState();
     if(!s||s.id!==id) {pendingSeek=undefined;return;}
@@ -370,6 +616,7 @@ function start() {
     if(target===base||(offset>0&&target<base))return;
     try {
       issuingSeek=true; ownSeek={id,target,time:now};
+      resetRolling();
       player.seek(target);
       pendingSeek={id,position,duration,target,time:now};
     } catch (_) { pendingSeek=undefined;ownSeek=undefined; }
@@ -401,7 +648,9 @@ function start() {
   }
   function nativeSeek(event) {
     const request=event.requestData, s=seekState(), now=Date.now();
-    if(!request||!s||issuingSeek||isPhoneSender(event,request))return;
+    if(!request||!s||issuingSeek)return;
+    resetRolling();
+    if(isPhoneSender(event,request))return;
     if(ownSeek&&ownSeek.id===s.id&&now-ownSeek.time<SEEK_DELAY&&
         !Number.isFinite(request.relativeTime)&&Number.isFinite(request.currentTime)&&Math.abs(request.currentTime-ownSeek.target)<.25)return;
     const i=waiting.findIndex(t=>t.id===s.id&&now-t.time<=SEEK_DELAY&&matchesNative(request,t));
@@ -442,7 +691,19 @@ function start() {
     if(key==='Left'||key==='Right')seekControl(key==='Left'?-10:10);
     else lyricsControl(key);
   });
-  setInterval(()=>optional('refresh',refresh),400);
+  // One scheduler: keep the original 400ms metadata/connection refresh, and
+  // only sample compact timed text more often for accurate cue transitions.
+  let refreshAfter=0;
+  setInterval(()=>{
+    const now=Date.now();
+    if(now>=refreshAfter) {
+      refreshAfter=now+400;optional('refresh',refresh);
+    } else if(showLyrics&&!fullOpen&&snapshot&&snapshot.mode==='timed') {
+      optional('timed-tick',()=>{
+        if(activeId()!==current)syncTrack();else syncTimed();
+      });
+    }
+  },100);
 }
 function boot(final=false) {
   if(bootAttempted)return;
