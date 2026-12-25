@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<link rel="preconnect" href="https://www.gstatic.com">
 <title>Unmute TV</title>
 <style>
 *{box-sizing:border-box}
@@ -82,6 +83,7 @@ main.with-lyrics .track{margin-bottom:.6vw}
 <script id="unmute-startup">
 (function(w,d){
   var parsed=false,sdk=false,core=false,setup=false,expected=false,ready=false,media=false,errorCode=null,stage='JS LOAD';
+  var sdkAttempt=0,sdkSettled=false,waiting=false,watchdogElapsed=false,longElapsed=false;
   function text(id,value){
     try{var node=d.getElementById(id);if(node){if('textContent' in node)node.textContent=value;else node.innerText=value;}}catch(e){}
   }
@@ -91,28 +93,60 @@ main.with-lyrics .track{margin-bottom:.6vw}
     text('state','Ошибка запуска Google Cast — '+code);
     text('title','Не удалось подключиться');
   }
+  function wait(code){
+    if(core||media)return;
+    waiting=true;errorCode=null;
+    text('state','Подключение к Google Cast — '+code);
+    text('title','Подключение к ТВ');
+  }
   function recover(){
-    if(errorCode){errorCode=null;text('title','Готов к трансляции');}
+    if(errorCode||waiting){errorCode=null;waiting=false;text('title','Готов к трансляции');}
     text('state','Ожидание');
   }
+  function retrySdk(){
+    // Only called after a resource error, never while a request is pending.
+    sdkAttempt=1;
+    wait(longElapsed?'SDK RETRY LONG':'SDK RETRY');
+    try{
+      var script=d.createElement('script');
+      script.onload=function(){diagnostic.sdkLoaded(1);};
+      script.onerror=function(){diagnostic.sdkFailed(1);};
+      script.src='https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js';
+      d.head.appendChild(script);
+    }catch(e){if(!core){sdkSettled=true;report('SDK FETCH');}}
+  }
+  function checkCore(){
+    if(errorCode||media||!core)return;
+    if(!setup)report('UI');
+    else if(expected&&!ready)report('READY');
+  }
   var diagnostic={
-    receiverParsed:function(){parsed=true;if(!core)stage='SDK LOAD';},
-    receiverLoaded:function(){if(!parsed)report('JS EXEC');else if(!core)stage='SDK LOAD';},
+    receiverParsed:function(){parsed=true;if(!core)stage='SDK WAIT';},
+    receiverLoaded:function(){if(!parsed)report('JS EXEC');else if(!core)stage='SDK WAIT';},
     receiverFailed:function(){report('JS LOAD');},
-    sdkLoaded:function(){
-      sdk=true;
+    sdkLoaded:function(attempt){
+      if(core||media||sdkSettled||(attempt||0)!==sdkAttempt)return;
+      sdkSettled=true;sdk=true;
       if(!parsed||typeof w.boot!=='function'){report(errorCode||'JS EXEC');return;}
-      if(!core)stage='BOOT';
-      try{w.boot();}catch(e){if(!core)report('BOOT');}
+      stage='BOOT';
+      // A completed resource load must expose the required CAF API. Do not
+      // reinject a script that might already have executed.
+      try{w.boot(true);}catch(e){if(!core)report('BOOT');}
     },
-    sdkFailed:function(){
-      if(parsed&&typeof w.boot==='function'){
-        try{w.boot(true);}catch(e){report('SDK LOAD');}
-        if(!core&&!errorCode)report('SDK LOAD');
-      }else report(errorCode||'SDK LOAD');
+    sdkFailed:function(attempt){
+      if(core||media||sdkSettled||(attempt||0)!==sdkAttempt)return;
+      if(!parsed||typeof w.boot!=='function'){sdkSettled=true;report(errorCode||'JS EXEC');return;}
+      if(errorCode==='STARTUP'){sdkSettled=true;return;}
+      if(sdkAttempt===0)retrySdk();
+      else{sdkSettled=true;report('SDK FETCH');}
     },
     stage:function(value){if(value==='CONTEXT'||value==='OPTIONS'||value==='START'||value==='SDK')stage=value;},
-    core:function(){core=true;stage='UI';recover();},
+    core:function(){
+      if(core)return;
+      core=true;stage='UI';recover();
+      // A late CAF fetch must not consume the whole UI/READY diagnostic budget.
+      if(watchdogElapsed)setTimeout(checkCore,8000);
+    },
     setup:function(){setup=true;if(errorCode==='UI'&&!media)recover();},
     readyExpected:function(){expected=true;},
     ready:function(){ready=true;if(errorCode==='READY'&&!media)recover();},
@@ -122,16 +156,20 @@ main.with-lyrics .track{margin-bottom:.6vw}
   };
   w.unmuteStartup=diagnostic;
   setTimeout(function(){
+    watchdogElapsed=true;
     if(errorCode||media)return;
     if(!core){
       if(!parsed)report('JS LOAD');
-      else if(!sdk)report('SDK LOAD');
+      else if(!sdk)wait(sdkAttempt===1?'SDK RETRY':'SDK WAIT');
       else report(stage);
-    }else if(!setup)report('UI');
-    else if(expected&&!ready)report('READY');
+    }else checkCore();
   },8000);
+  setTimeout(function(){
+    longElapsed=true;
+    if(parsed&&!sdkSettled&&!core&&!media&&!errorCode)wait(sdkAttempt===1?'SDK RETRY LONG':'SDK WAIT LONG');
+  },40000);
 })(window,document);
 </script>
-<script src="receiver.js?v=remote-focus-diagnostic-20261225" onload="unmuteStartup.receiverLoaded()" onerror="unmuteStartup.receiverFailed()"></script>
+<script src="receiver.js?v=remote-sdk-retry-20261225" onload="unmuteStartup.receiverLoaded()" onerror="unmuteStartup.receiverFailed()"></script>
 <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js" onload="unmuteStartup.sdkLoaded()" onerror="unmuteStartup.sdkFailed()"></script>
 </html>

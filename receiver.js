@@ -921,5 +921,7 @@ function boot(final=false) {
 }
 // SDK script onload boots immediately; window load is a fallback only.
 if(window.cast&&window.cast.framework&&window.cast.framework.CastReceiverContext)boot();
-window.addEventListener('load',()=>boot(true),{once:true});
+// A window load event may occur while the replacement SDK fetch is pending.
+// The independent loader alone decides whether that fetch has finished.
+window.addEventListener('load',()=>boot(!window.unmuteStartup),{once:true});
 startupSignal('receiverParsed');
