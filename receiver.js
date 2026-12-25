@@ -33,13 +33,46 @@ function start() {
     el('duration').textContent = valid ? clock(total) : '–:––';
     el('progress').style.width = (valid ? Math.min(100,position*100/total) : 0) + '%';
   }
+  let pendingSeek;
   document.addEventListener('keydown', event => {
     const key = event.key || '';
-    const action = key === 'ArrowLeft' || event.keyCode === 37 ? 'previous'
-      : key === 'ArrowRight' || event.keyCode === 39 ? 'next' : null;
-    if (!action || event.repeat) return;
+    const offset = key === 'ArrowLeft' || event.keyCode === 37 ? -10
+      : key === 'ArrowRight' || event.keyCode === 39 ? 10 : 0;
+    if (!offset) return;
     event.preventDefault();
-    context.sendCustomMessage(namespace, undefined, action);
+    if (event.repeat) return;
+    const state = player.getPlayerState();
+    const media = player.getMediaInformation();
+    if ((state !== 'PLAYING' && state !== 'PAUSED') || !media ||
+        !(player.getCurrentSupportedMediaCommands() & cmd.SEEK)) {
+      pendingSeek = undefined;
+      return;
+    }
+    const position = player.getCurrentTimeSec();
+    const duration = player.getDurationSec();
+    if (!Number.isFinite(position) || position < 0 || !Number.isFinite(duration) || duration <= 0) {
+      pendingSeek = undefined;
+      return;
+    }
+    const now = Date.now();
+    // Discrete presses can arrive before CAF updates its position. Only build on the
+    // last target briefly, and only while the same item still reports the old time.
+    const delayed = pendingSeek && media.contentId && pendingSeek.id === media.contentId &&
+      pendingSeek.duration === duration && now - pendingSeek.time < 750 &&
+      Math.abs(position - pendingSeek.position) < 0.75 && Math.abs(position - pendingSeek.target) >= 0.75;
+    const base = delayed ? pendingSeek.target : position;
+    // Do not jump to the exact end: CAF might treat it as a finished queue item.
+    const end = Math.max(0, duration - 0.25);
+    const target = Math.max(0, Math.min(end, base + offset));
+    // A forward press near the end must not seek backward.
+    if (target === base || (offset > 0 && target < base)) return;
+    try {
+      player.seek(target);
+      pendingSeek = { id: media.contentId, position, duration, target, time: now };
+    } catch (_) {
+      // Playback may have changed state just before the seek.
+      pendingSeek = undefined;
+    }
   });
   context.start(options);
   setInterval(refresh, 400);
