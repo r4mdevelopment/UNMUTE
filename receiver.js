@@ -12,6 +12,7 @@ let repeatedControlKey = () => {};
 let lyricsEnter = () => false;
 let lyricsBack = () => false;
 let enterCaptured = false, backCaptured = false;
+let continueCapturedEnter = () => {};
 function keyName(event) {
   const aliases = {ArrowLeft:'Left',ArrowRight:'Right',ArrowUp:'Up',ArrowDown:'Down',
     Left:'Left',Right:'Right',Up:'Up',Down:'Down',Enter:'Enter',Accept:'Enter',
@@ -25,8 +26,17 @@ function consume(event) {
 }
 function handleKeyDown(event) {
   const key = keyName(event);
-  if (!key || (key === 'Enter' && !lyricsEnter())) return;
+  if (!key) return;
   const now = Date.now(), previous = held.get(key);
+  if(key==='Enter'&&enterCaptured&&(event.repeat||(previous!==undefined&&now-previous<220))) {
+    // A skip may remove or disable the focused button before OK is released.
+    // The remaining phases of that gesture must never escape to CAF playback.
+    consume(event);held.set(key,now);continueCapturedEnter();return;
+  }
+  if(key==='Enter'&&!lyricsEnter()) {
+    enterCaptured=false;held.delete(key);continueCapturedEnter=()=>{};return;
+  }
+  if(key==='Enter')continueCapturedEnter=()=>{};
   if(key==='Back'&&!lyricsBack()) {
     // Consume a duplicate/repeat of the same closing press, not another real Back.
     if(backCaptured&&(event.repeat||(previous!==undefined&&now-previous<220))) {consume(event);return;}
@@ -48,7 +58,7 @@ function handleKeyUp(event) {
       (key==='Back'&&!backCaptured&&!lyricsBack())) return;
   consume(event);
   held.delete(key);
-  if (key === 'Enter') enterCaptured = false;
+  if (key === 'Enter') {if(enterCaptured)continueCapturedEnter();enterCaptured=false;continueCapturedEnter=()=>{};}
   if (key === 'Back') backCaptured = false;
 }
 function handleKeyPress(event) {
@@ -243,11 +253,47 @@ function start() {
     else focusTimeline();
   }
   function focusTimeline() {focusWithoutScroll(el('seekTarget'));}
+  const trackButtons=()=>[el('previousTrack'),el('nextTrack')];
+  const trackFocused=()=>!!document.activeElement&&trackButtons().includes(document.activeElement);
+  let lastTrackDirection=-1, lastKeySkip;
+  function canSkip(direction) {
+    if(!current||activeId()!==current||typeof player.sendLocalMediaRequest!=='function'||
+        !caf.messages||typeof caf.messages.QueueUpdateRequestData!=='function'||
+        typeof player.getCurrentSupportedMediaCommands!=='function')return false;
+    const flag=direction<0?cmd.QUEUE_PREV:cmd.QUEUE_NEXT;
+    return Number.isFinite(flag)&&!!(player.getCurrentSupportedMediaCommands()&flag);
+  }
+  function focusTracks(preferred=lastTrackDirection) {
+    const buttons=trackButtons(),order=preferred<0?[0,1]:[1,0];
+    const index=order.find(i=>buttons[i]&&canSkip(i?1:-1));
+    if(index===undefined){focusTimeline();return;}
+    lastTrackDirection=index?1:-1;
+    focusWithoutScroll(buttons[index]);
+  }
+  function refreshTracks() {
+    const active=document.activeElement,buttons=trackButtons();
+    const wasFocused=!!active&&buttons.includes(active);
+    buttons.forEach((button,i)=>{if(button)button.disabled=!canSkip(i?1:-1);});
+    hidden('trackControls',!current);
+    if(wasFocused&&active.disabled)focusTracks();
+  }
+  function skipTrack(direction,keyboard,event) {
+    if(!canSkip(direction))return;
+    const now=Date.now();
+    // Some remotes also synthesize a click after the captured OK key. A
+    // standalone assistive click still works; a real pointer click always works.
+    if(!keyboard&&event&&event.detail===0&&lastKeySkip&&lastKeySkip.dir===direction&&now-lastKeySkip.at<300)return;
+    if(keyboard){lastKeySkip={dir:direction,at:now};continueCapturedEnter=()=>{lastKeySkip.at=Date.now();};}
+    clearRelativeSeek();
+    const request=new caf.messages.QueueUpdateRequestData();
+    request.jump=direction;
+    // One local queue operation: CAF owns item IDs, repeat rules and status
+    // delivery to all connected senders. Never send a second skip via phone.
+    player.sendLocalMediaRequest(request);
+  }
   function timelineFocused() {
     const target=el('seekTarget');
-    // With no visible lyrics the timeline is the only control, including
-    // older TVs that cannot apply programmatic focus.
-    return !snapshot||snapshot.mode==='none'||!!target&&document.activeElement===target;
+    return !trackFocused()&&(!snapshot||snapshot.mode==='none'||!!target&&document.activeElement===target);
   }
   function renderPanel() {
     const available=!!snapshot && snapshot.mode!=='none';
@@ -280,7 +326,7 @@ function start() {
           focused===el('lyricsFullPanel')) && focused && focused.blur) focused.blur();
       write('lyricsPrevious','');write('lyricsCurrent','');write('lyricsNext','');
       write('lyricsPage',''); write('lyricsPageCounter',''); write('lyricsHelp','');
-      focusTimeline();
+      if(!trackFocused())focusTimeline();
     } else {
       write('lyricsHelp',snapshot.mode==='plain'?'↓ / ↑ — страницы, OK — к кнопке':
         fullVisible?'↑ / ↓ — строка, OK — перейти, Назад — свернуть':'');
@@ -520,10 +566,10 @@ function start() {
     pages=value.mode==='plain'?plainPages(value.text):[];
     fullRows=value.mode==='timed'?value.lines.filter(line=>!!line.text):[];
     page=0; renderPanel();
-    if(oldFull&&value.mode!=='none')focusHeader(el('lyricsToggle'));
+    if(oldFull&&value.mode!=='none'&&!trackFocused())focusHeader(el('lyricsToggle'));
     if (value.mode==='plain') {write('lyricsPrevious','');write('lyricsCurrent','');write('lyricsNext','');renderPage();}
     else if (value.mode==='timed') {write('lyricsPage','');write('lyricsPageCounter','');syncTimed();}
-    if (value.mode!=='none' && first) focusHeader(el('lyricsToggle'));
+    if (value.mode!=='none' && first && !trackFocused()) focusHeader(el('lyricsToggle'));
   }
   function ensureLyricsHooks(force=false) {
     if(!coreStarted)return;
@@ -578,7 +624,10 @@ function start() {
       updateSeekFocus();
     });
   });
-  lyricsEnter=()=>!!snapshot&&snapshot.mode!=='none'&&
+  optional('track-buttons',()=>trackButtons().forEach((button,i)=>{
+    if(button)button.addEventListener('click',event=>optional('track-skip',()=>skipTrack(i?1:-1,false,event)));
+  }));
+  lyricsEnter=()=>trackFocused()||!!snapshot&&snapshot.mode!=='none'&&
     (document.activeElement===el('lyricsToggle') ||
       (showLyrics&&snapshot.mode==='plain'&&document.activeElement===el('lyricsPlain')) ||
       (showLyrics&&snapshot.mode==='timed'&&
@@ -586,9 +635,16 @@ function start() {
   lyricsBack=()=>!!snapshot&&snapshot.mode==='timed'&&showLyrics&&fullOpen;
   function lyricsControl(key) {
     const horizontal=key==='Left'||key==='Right',offset=key==='Left'?-10:10;
+    if(trackFocused()&&key!=='Back') {
+      const currentButton=document.activeElement===el('previousTrack')?-1:1;
+      if(horizontal){rememberNavigation(offset);focusTracks(key==='Left'?-1:1);}
+      else if(key==='Up')focusTimeline();
+      else if(key==='Enter')skipTrack(currentButton,true);
+      return;
+    }
     if(!snapshot||snapshot.mode==='none') {
-      focusTimeline();
-      if(horizontal&&timelineFocused())seekControl(offset);
+      if(key==='Down')focusTracks();
+      else {focusTimeline();if(horizontal&&timelineFocused())seekControl(offset);}
       return;
     }
     if(activeId()!==current){syncTrack();return;}
@@ -620,6 +676,7 @@ function start() {
     if(key!=='Up'&&key!=='Down')return;
     if(timelineFocused()) {
       if(key==='Up')focusHeader();
+      else focusTracks();
       return;
     }
     if(headerIndex>=0) {
@@ -647,6 +704,7 @@ function start() {
   function refresh() {
     optional('lyrics-hooks',()=>ensureLyricsHooks());
     syncTrack();
+    optional('track-availability',refreshTracks);
     if(!current) {
       if(!startupFailureVisible())write('state','Ожидание');
       write('time','0:00');write('duration','–:––');
@@ -682,6 +740,10 @@ function start() {
       ? {id:media.contentId,position,duration} : undefined;
   }
   const clip=(position,duration)=>Math.max(0,Math.min(Math.max(0,duration-.25),position));
+  function clearRelativeSeek() {
+    for(const ticket of waiting.splice(0))clearTimeout(ticket.timer);
+    nativeRecent.length=0;pendingSeek=undefined;ownSeek=undefined;
+  }
   function seekSelectedLyric() {
     const line=fullRows[fullSelection],s=seekState();
     if(!fullOpen||!line||!s||s.id!==current||activeId()!==current)return;
@@ -692,8 +754,7 @@ function start() {
     const target=clip(seconds,s.duration);
     // An explicit absolute seek supersedes pending relative DOM fallback even
     // if the selected cue is already at the current position.
-    for(const ticket of waiting.splice(0))clearTimeout(ticket.timer);
-    nativeRecent.length=0;pendingSeek=undefined;
+    clearRelativeSeek();
     if(target===s.position)return;
     try {
       const now=Date.now();
@@ -888,7 +949,7 @@ function start() {
   }
   optional('initial-focus',focusTimeline);
   repeatedControlKey=key=>optional('navigation-repeat',()=>{
-    if((key==='Left'||key==='Right')&&snapshot&&snapshot.mode!=='none'&&activeId()===current&&!timelineFocused())rememberNavigation(key==='Left'?-10:10);
+    if((key==='Left'||key==='Right')&&activeId()===current&&!timelineFocused())rememberNavigation(key==='Left'?-10:10);
   });
   controlKey=key=>optional('remote-control',()=>lyricsControl(key));
   // One scheduler: keep the original 400ms metadata/connection refresh, and

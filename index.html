@@ -26,7 +26,12 @@ h1{font-size:4.65vw;letter-spacing:-.14vw;line-height:1.06;margin:1.6vw 0 1vw;di
 #seekTarget:focus .times{color:#faf8f3}
 #progress{height:100%;width:0;background:#92ffb5}
 .times,footer{display:flex;justify-content:space-between;font-size:1.45vw;font-variant-numeric:tabular-nums;color:#fffc}
-footer{bottom:7vh;opacity:.30}body.seek-focused footer{opacity:1}audio{display:none}
+footer{bottom:7vh}
+#trackControls button{display:inline-flex;align-items:center;gap:.65vw;padding:.5vw .7vw;background:transparent;border:0;border-radius:0;color:#fffc;font:500 1.4vw/1.2 Arial,sans-serif}
+#trackControls button:focus{outline:.2vw solid #92ffb5;outline-offset:.2vw;background:#92ffb50d;color:#92ffb5}
+#trackControls button:disabled{opacity:.35}
+#trackControls svg{width:1.55vw;height:1.55vw;margin:0;color:inherit;flex:none}
+audio{display:none}
 
 #lyricsActions{margin-left:auto;display:flex;align-items:center;gap:1.35vw}
 #lyricsToggle,#lyricsFullToggle{display:inline-flex;align-items:center;gap:.6vw;max-width:36vw;min-height:2.7vw;padding:.45vw .65vw;border:0;border-radius:0;background:transparent;color:#faf8f3;font:500 1.4vw/1.2 Arial,sans-serif;letter-spacing:0;white-space:nowrap;outline:none}
@@ -78,7 +83,10 @@ main.with-lyrics .track{margin-bottom:.6vw}
 <div class="times"><span id="time">0:00</span><span id="duration">–:––</span></div>
 </div>
 </section></main>
-<footer><span>← &nbsp; −10 сек.</span><span>+10 сек. &nbsp; →</span></footer>
+<footer id="trackControls" aria-label="Переключение треков" hidden>
+<button id="previousTrack" type="button" disabled><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 5h2v14H5zM19 5v14l-11-7z"/></svg>Предыдущий трек</button>
+<button id="nextTrack" type="button" disabled>Следующий трек<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 5h2v14h-2zM5 5l11 7-11 7z"/></svg></button>
+</footer>
 <audio class="castMediaElement" autoplay></audio>
 <script id="unmute-startup">
 (function(w,d){
@@ -170,6 +178,6 @@ main.with-lyrics .track{margin-bottom:.6vw}
   },40000);
 })(window,document);
 </script>
-<script src="receiver.js?v=remote-sdk-retry-20261225" onload="unmuteStartup.receiverLoaded()" onerror="unmuteStartup.receiverFailed()"></script>
+<script src="receiver.js?v=track-controls-20261225" onload="unmuteStartup.receiverLoaded()" onerror="unmuteStartup.receiverFailed()"></script>
 <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js" onload="unmuteStartup.sdkLoaded()" onerror="unmuteStartup.sdkFailed()"></script>
 </html>
