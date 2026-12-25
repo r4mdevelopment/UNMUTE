@@ -125,16 +125,17 @@ function plainPages(text) {
   // Leave room for wide Cyrillic and CJK glyphs in the 53vw panel.
   const rows=[];
   for (const input of text.split('\n')) {
-    let chars=Array.from(input);
-    while (chars.length>28) {
-      let i=28;
-      while (i>12 && !/\s/.test(chars[i])) i--;
-      if (i<=12) i=28;
-      rows.push(chars.slice(0,i).join('').trimEnd());
-      chars=chars.slice(i);
-      while (chars.length && /^\s$/.test(chars[0])) chars.shift();
+    const chars=Array.from(input);
+    let at=0;
+    while (chars.length-at>28) {
+      let end=at+28;
+      while (end>at+12 && !/\s/.test(chars[end])) end--;
+      if (end<=at+12) end=at+28;
+      rows.push(chars.slice(at,end).join('').trimEnd());
+      at=end;
+      while (at<chars.length && /^\s$/.test(chars[at])) at++;
     }
-    rows.push(chars.join(''));
+    rows.push(chars.slice(at).join(''));
   }
   const pages=[];
   for (let i=0;i<rows.length;i+=6) pages.push(rows.slice(i,i+6).join('\n'));
@@ -354,9 +355,8 @@ function start() {
     write('lyricsPage',pages[page]||'');
     write('lyricsPageCounter',pages.length?(page+1)+' / '+pages.length:'');
   }
-  function timedIndex() {
+  function timedIndex(pos=player.getCurrentTimeSec()) {
     if(!snapshot||snapshot.mode!=='timed')return -1;
-    const pos=player.getCurrentTimeSec();
     if(!Number.isFinite(pos))return -1;
     const ms=Math.max(0,pos)*1000,lines=snapshot.lines;
     let lo=0,hi=lines.length;
@@ -455,7 +455,7 @@ function start() {
       Number.isFinite(delta)&&delta>=0&&delta<=Math.max(.9,elapsed+.6)&&player.getPlayerState()==='PLAYING';
     rollingPosition=position;rollingAt=now;
     if(same) {
-      if(reducedMotion()||player.getPlayerState()!=='PLAYING')stopRollingEffects();
+      if((rollingEffects.length||rollingGhost)&&(reducedMotion()||player.getPlayerState()!=='PLAYING'))stopRollingEffects();
       return;
     }
     const panel=el('lyricsTimed'),nodes=rollIds.map(el);
@@ -505,9 +505,8 @@ function start() {
   }
   function syncTimed() {
     if(!showLyrics||!snapshot||snapshot.mode!=='timed')return;
-    const i=timedIndex();
+    const pos=player.getCurrentTimeSec(),i=timedIndex(pos);
     if(fullOpen){renderFull(i);return;}
-    const pos=player.getCurrentTimeSec();
     rollCompact(i,snapshot.lines,Number.isFinite(pos)?Math.max(0,pos):0);
   }
   function toggleFull() {
