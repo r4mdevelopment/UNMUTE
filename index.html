@@ -19,19 +19,23 @@ section{margin-left:6vw;min-width:0;flex:1}
 small{font-size:1.25vw;letter-spacing:.18vw;text-transform:uppercase;color:#92ffb5}
 h1{font-size:4.65vw;letter-spacing:-.14vw;line-height:1.06;margin:1.6vw 0 1vw;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 #artist{font-size:2.35vw;color:#fffd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.track{background:#ffffff30;height:.42vw;border-radius:1vw;margin:4vw 0 .85vw;overflow:hidden}
+#seekTarget{margin-top:4vw;outline:none}
+.track{background:#ffffff30;height:.42vw;border-radius:1vw;margin:0 0 .85vw;overflow:hidden}
+#seekTarget:focus{outline:.2vw solid #92ffb5;outline-offset:.45vw}
 #progress{height:100%;width:0;background:#92ffb5}
 .times,footer{display:flex;justify-content:space-between;font-size:1.45vw;font-variant-numeric:tabular-nums;color:#fffc}
-footer{bottom:7vh}audio{display:none}
+footer{bottom:7vh;opacity:.30}body.seek-focused footer{opacity:1}audio{display:none}
 
-#lyricsActions{margin-left:auto;display:flex;align-items:center;gap:.85vw}
-#lyricsToggle,#lyricsFullToggle{display:inline-flex;align-items:center;gap:.5vw;max-width:36vw;padding:.65vw 1vw;border:1px solid #ffffff36;border-radius:.9vw;background:#ffffff16;color:#faf8f3;font:500 1.35vw Arial,sans-serif}
-#lyricsToggle svg,#lyricsFullToggle svg{width:1.55vw;height:1.55vw;margin:0;color:#92ffb5;flex:none}
-#lyricsToggle:focus,#lyricsFullToggle:focus,#lyricsPlain:focus{outline:.2vw solid #92ffb5;outline-offset:.25vw}
+#lyricsActions{margin-left:auto;display:flex;align-items:center;gap:1.35vw}
+#lyricsToggle,#lyricsFullToggle{display:inline-flex;align-items:center;gap:.6vw;max-width:36vw;min-height:2.7vw;padding:.45vw .65vw;border:0;border-radius:0;background:transparent;color:#faf8f3;font:500 1.4vw/1.2 Arial,sans-serif;letter-spacing:0;white-space:nowrap;outline:none}
+#lyricsToggle svg,#lyricsFullToggle svg{width:1.7vw;height:1.7vw;margin:0;color:#92ffb5;flex:none}
+#lyricsToggle:focus,#lyricsFullToggle:focus{outline:.2vw solid #92ffb5;outline-offset:.2vw;background:#92ffb50d;color:#92ffb5}
+#lyricsPlain:focus{outline:.2vw solid #92ffb5;outline-offset:.25vw}
 main.with-lyrics #art{width:27vw;height:27vw;max-width:58vh;max-height:58vh;flex:none}
 main.with-lyrics #title,main.with-lyrics #artist{display:none}
 main.with-lyrics #state{font-size:min(1.65vw,3vh);letter-spacing:.13vw}
-main.with-lyrics .track{margin:1.4vw 0 .6vw}
+main.with-lyrics #seekTarget{margin-top:1.4vw}
+main.with-lyrics .track{margin-bottom:.6vw}
 #lyricsPanel{margin-top:.95vw;height:min(22vw,42vh);min-width:0;display:flex;flex-direction:column;justify-content:center;overflow:hidden}
 #lyricsTimed{position:relative;display:flex;flex-direction:column;justify-content:center;gap:1.15vw;flex:1;min-height:0;overflow:hidden}
 #lyricsPrevious,#lyricsCurrent,#lyricsNext,.lyricsRollingGhost{min-height:1.333em;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:min(2.48vw,4.4vh);line-height:1.333333;font-weight:600}
@@ -57,7 +61,7 @@ main.with-lyrics .track{margin:1.4vw 0 .6vw}
 </style>
 <img id="haze" alt="">
 <header><svg viewBox="0 0 42 38" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19 23 3V35M9 15V24M16 9V29M23 18 39 5V18M31 12V24"/></svg>unmute
-<div id="lyricsActions"><button id="lyricsFullToggle" type="button" aria-controls="lyricsFullPanel" aria-expanded="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 6h13M7 12h13M7 18h13M4 6h.01M4 12h.01M4 18h.01"/></svg><span id="lyricsFullLabel">Весь текст (OK)</span></button><button id="lyricsToggle" type="button" aria-controls="lyricsPanel" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9h10M7 13h7M7 17h4"/></svg><span id="lyricsToggleLabel">Текст (OK)</span></button></div></header>
+<div id="lyricsActions"><button id="lyricsFullToggle" type="button" aria-controls="lyricsFullPanel" aria-expanded="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 6h13M7 12h13M7 18h13M4 6h.01M4 12h.01M4 18h.01"/></svg><span id="lyricsFullLabel">Весь текст</span></button><button id="lyricsToggle" type="button" aria-controls="lyricsPanel" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><path d="M7 9h10M7 13h7M7 17h4"/></svg><span id="lyricsToggleLabel">Текст</span></button></div></header>
 <main id="player"><img id="art" alt=""><section>
 <small id="state">Google Cast</small><h1 id="title">Готов к трансляции</h1>
 <div id="artist">Выберите трек на телефоне</div>
@@ -67,11 +71,13 @@ main.with-lyrics .track{margin:1.4vw 0 .6vw}
 <div id="lyricsFullPanel" tabindex="-1" hidden role="listbox" aria-label="Полный текст, выберите строку для перемотки"><div id="lyricsRows"></div><div id="lyricsFullCounter" aria-hidden="true"></div></div>
 <div id="lyricsHelp" hidden></div>
 </div>
+<div id="seekTarget" tabindex="-1" aria-label="Перемотка трека">
 <div class="track"><div id="progress"></div></div>
 <div class="times"><span id="time">0:00</span><span id="duration">–:––</span></div>
+</div>
 </section></main>
 <footer><span>← &nbsp; −10 сек.</span><span>+10 сек. &nbsp; →</span></footer>
 <audio class="castMediaElement" autoplay></audio>
-<script src="receiver.js?v=lyrics-motion-20261225"></script>
+<script src="receiver.js?v=remote-focus-20261225"></script>
 <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js" onload="boot()" onerror="boot(true)"></script>
 </html>

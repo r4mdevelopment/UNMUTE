@@ -8,6 +8,7 @@ const LYRIC_BYTES = 32768;
 // duplicated physical key cannot scroll the page or fall through to a CAF listener.
 const held = new Map();
 let controlKey = () => {};
+let repeatedControlKey = () => {};
 let lyricsEnter = () => false;
 let lyricsBack = () => false;
 let enterCaptured = false, backCaptured = false;
@@ -34,10 +35,10 @@ function handleKeyDown(event) {
   if (key === 'Enter') enterCaptured = true;
   if (key === 'Back') backCaptured = true;
   consume(event);
-  if (event.repeat) return;
+  if (event.repeat) {repeatedControlKey(key);return;}
   // Some TVs omit keyup. Permit a later deliberate press, but reject adjacent
   // duplicate keydown events when the matching key is still held.
-  if (previous !== undefined && now - previous < 220) return;
+  if (previous !== undefined && now - previous < 220) {repeatedControlKey(key);return;}
   held.set(key, now);
   controlKey(key);
 }
@@ -117,9 +118,14 @@ function plainPages(text) {
   for (let i=0;i<rows.length;i+=6) pages.push(rows.slice(i,i+6).join('\n'));
   return pages;
 }
+function updateSeekFocus() {
+  const timeline=el('seekTarget'),body=document.body;
+  if(body&&body.classList)body.classList.toggle('seek-focused',!!timeline&&document.activeElement===timeline);
+}
 function focusWithoutScroll(element) {
   if (!element || !element.focus) return;
   try { element.focus({preventScroll:true}); } catch (_) { element.focus(); }
+  updateSeekFocus();
 }
 function write(id, text) {
   const node=el(id);
@@ -160,6 +166,7 @@ function start() {
   options.customNamespaces={ [namespace]:caf.system.MessageType.STRING, [lyricsNS]:caf.system.MessageType.STRING };
   let current, snapshot, snapshotKey, pages=[], page=0, showLyrics=true;
   let fullOpen=false, fullRows=[], fullSelection=-1, fullRenderKey='', fullPlayingIndex=-2;
+  let lastHeaderId='lyricsToggle';
   let rollingIndex, rollingPosition, rollingAt=0, rollingEffects=[], rollingGhost;
   const ROLL_MS=240, ROLL_EASING='cubic-bezier(0.4, 0, 0.2, 1)';
   const rollIds=['lyricsPrevious','lyricsCurrent','lyricsNext'];
@@ -193,6 +200,21 @@ function start() {
       write('state',label+suffix);
     } else write('state',({PLAYING:'Сейчас играет',PAUSED:'Пауза',BUFFERING:'Загрузка',IDLE:'Ожидание'})[state]||'Google Cast');
   }
+  function visibleHeaders() {
+    return ['lyricsFullToggle','lyricsToggle'].map(el).filter(button=>button&&!button.hidden);
+  }
+  function focusHeader(button) {
+    const headers=visibleHeaders();
+    const target=headers.includes(button)?button:headers.find(b=>b.id===lastHeaderId)||headers[headers.length-1];
+    if(target){lastHeaderId=target.id||'lyricsToggle';focusWithoutScroll(target);}
+    else focusTimeline();
+  }
+  function focusTimeline() {focusWithoutScroll(el('seekTarget'));}
+  function timelineFocused() {
+    const target=el('seekTarget');
+    // Keep legacy fallback only if the page lacks the focusable timeline.
+    return target?document.activeElement===target:!snapshot||snapshot.mode==='none';
+  }
   function renderPanel() {
     const available=!!snapshot && snapshot.mode!=='none';
     const visible=available && showLyrics;
@@ -209,14 +231,14 @@ function start() {
     const fullToggle=el('lyricsFullToggle');
     if(fullToggle) {
       fullToggle.setAttribute('aria-expanded',String(!!fullVisible));
-      write('lyricsFullLabel',fullVisible?'Свернуть (OK)':'Весь текст (OK)');
+      write('lyricsFullLabel',fullVisible?'Свернуть':'Весь текст');
     }
     const main=el('player');
     if (main) main.classList.toggle('with-lyrics',visible);
     const toggle=el('lyricsToggle');
     if (toggle) {
       toggle.setAttribute('aria-pressed',String(visible));
-      write('lyricsToggleLabel',visible?'Скрыть текст (OK)':'Текст (OK)');
+      write('lyricsToggleLabel',visible?'Скрыть текст':'Текст');
     }
     if (!available) {
       const focused=document.activeElement;
@@ -224,10 +246,14 @@ function start() {
           focused===el('lyricsFullPanel')) && focused && focused.blur) focused.blur();
       write('lyricsPrevious','');write('lyricsCurrent','');write('lyricsNext','');
       write('lyricsPage',''); write('lyricsPageCounter',''); write('lyricsHelp','');
+      focusTimeline();
     } else {
       write('lyricsHelp',snapshot.mode==='plain'?'↓ / ↑ — страницы, OK — к кнопке':
         fullVisible?'↑ / ↓ — строка, OK — перейти, Назад — свернуть':'');
+      const focused=document.activeElement;
+      if(focused&&focused.hidden&&[toggle,fullToggle,el('lyricsPlain'),el('lyricsFullPanel')].includes(focused))focusHeader(toggle);
     }
+    updateSeekFocus();
     renderPlaybackState();
   }
   function renderPage() {
@@ -402,9 +428,10 @@ function start() {
       const pos=player.getCurrentTimeSec(),ms=Number.isFinite(pos)?Math.max(0,pos)*1000:0;
       fullSelection=0;
       while(fullSelection+1<fullRows.length&&fullRows[fullSelection+1].timeMs<=ms)fullSelection++;
+      lastHeaderId='lyricsFullToggle';
       fullRenderKey='';renderPanel();renderFull();focusWithoutScroll(panel);
     } else {
-      renderPanel();emptyFullRows();syncTimed();focusWithoutScroll(button);
+      renderPanel();emptyFullRows();syncTimed();focusHeader(button);
     }
   }
   function clearLyrics() {
@@ -458,10 +485,10 @@ function start() {
     pages=value.mode==='plain'?plainPages(value.text):[];
     fullRows=value.mode==='timed'?value.lines.filter(line=>!!line.text):[];
     page=0; renderPanel();
-    if(oldFull&&value.mode!=='none')focusWithoutScroll(el('lyricsToggle'));
+    if(oldFull&&value.mode!=='none')focusHeader(el('lyricsToggle'));
     if (value.mode==='plain') {write('lyricsPrevious','');write('lyricsCurrent','');write('lyricsNext','');renderPage();}
     else if (value.mode==='timed') {write('lyricsPage','');write('lyricsPageCounter','');syncTimed();}
-    if (value.mode!=='none' && first) focusWithoutScroll(el('lyricsToggle'));
+    if (value.mode!=='none' && first) focusHeader(el('lyricsToggle'));
   }
   function ensureLyricsHooks(force=false) {
     if(!coreStarted)return;
@@ -503,13 +530,18 @@ function start() {
     if(!showLyrics) {fullOpen=false;fullSelection=-1;emptyFullRows();}
     renderPanel();
     if(snapshot.mode==='timed') syncTimed(); else if(snapshot.mode==='plain') renderPage();
-    focusWithoutScroll(el('lyricsToggle'));
+    focusHeader(el('lyricsToggle'));
   }
   optional('lyrics-toggle',()=>{
     const toggle=el('lyricsToggle');
     if(toggle)toggle.addEventListener('click',toggleLyrics);
     const fullToggle=el('lyricsFullToggle');
     if(fullToggle)fullToggle.addEventListener('click',toggleFull);
+    if(typeof document.addEventListener==='function')document.addEventListener('focusin',()=>{
+      const active=document.activeElement;
+      if(visibleHeaders().includes(active))lastHeaderId=active.id;
+      updateSeekFocus();
+    });
   });
   lyricsEnter=()=>!!snapshot&&snapshot.mode!=='none'&&
     (document.activeElement===el('lyricsToggle') ||
@@ -518,37 +550,64 @@ function start() {
         (document.activeElement===el('lyricsFullToggle')||(fullOpen&&document.activeElement===el('lyricsFullPanel')))));
   lyricsBack=()=>!!snapshot&&snapshot.mode==='timed'&&showLyrics&&fullOpen;
   function lyricsControl(key) {
-    if(!snapshot||snapshot.mode==='none')return;
+    const horizontal=key==='Left'||key==='Right',offset=key==='Left'?-10:10;
+    if(!snapshot||snapshot.mode==='none') {
+      focusTimeline();
+      if(horizontal&&timelineFocused())seekControl(offset);
+      return;
+    }
     if(activeId()!==current){syncTrack();return;}
-    const plain=el('lyricsPlain'),toggle=el('lyricsToggle'),
-      fullToggle=el('lyricsFullToggle'),fullPanel=el('lyricsFullPanel'),focused=document.activeElement;
+    const plain=el('lyricsPlain'),toggle=el('lyricsToggle'),fullToggle=el('lyricsFullToggle'),
+      fullPanel=el('lyricsFullPanel'),focused=document.activeElement,headers=visibleHeaders();
+    const headerIndex=headers.indexOf(focused);
+    if(headerIndex>=0)lastHeaderId=focused.id||lastHeaderId;
     if(key==='Back') {
       if(fullOpen)toggleFull();
       return;
     }
+    if(horizontal) {
+      if(timelineFocused())seekControl(offset);
+      else {
+        // A horizontal button/panel navigation event must not become a media seek.
+        rememberNavigation(offset);
+        if(headerIndex>=0)focusHeader(headers[Math.max(0,Math.min(headers.length-1,headerIndex+(key==='Left'?-1:1)))]);
+        else if(focused!==plain&&focused!==fullPanel)focusHeader();
+      }
+      return;
+    }
     if(key==='Enter') {
-      if(focused===plain)focusWithoutScroll(toggle);
+      if(focused===plain)focusHeader(toggle);
       else if(focused===toggle)toggleLyrics();
       else if(showLyrics&&snapshot.mode==='timed'&&focused===fullToggle)toggleFull();
       else if(showLyrics&&fullOpen&&focused===fullPanel)seekSelectedLyric();
       return;
     }
-    if(key==='Up'||key==='Down') {
-      if(showLyrics&&snapshot.mode==='plain') {
-        if(focused===plain) {
-          if(key==='Up'&&page===0)focusWithoutScroll(toggle);
-          else {page+=key==='Up'?-1:1;renderPage();}
-        } else if(key==='Down'&&focused===toggle)focusWithoutScroll(plain);
-        else focusWithoutScroll(toggle);
-      } else if(showLyrics&&snapshot.mode==='timed'&&fullToggle) {
-        if(fullOpen&&focused===fullPanel) {
-          if(key==='Up'&&fullSelection===0)focusWithoutScroll(fullToggle);
-          else {fullSelection=Math.max(0,Math.min(fullRows.length-1,fullSelection+(key==='Up'?-1:1)));renderFull();}
-        } else if(fullOpen&&focused===fullToggle&&key==='Down')focusWithoutScroll(fullPanel);
-        else if(focused===fullToggle)focusWithoutScroll(toggle);
-        else focusWithoutScroll(fullToggle);
-      } else focusWithoutScroll(toggle);
+    if(key!=='Up'&&key!=='Down')return;
+    if(timelineFocused()) {
+      if(key==='Up')focusHeader();
+      return;
     }
+    if(headerIndex>=0) {
+      if(key==='Down') {
+        if(showLyrics&&snapshot.mode==='plain')focusWithoutScroll(plain);
+        else if(showLyrics&&fullOpen&&focused===fullToggle)focusWithoutScroll(fullPanel);
+        else focusTimeline();
+      }
+      return;
+    }
+    if(showLyrics&&snapshot.mode==='plain'&&focused===plain) {
+      if(key==='Up'&&page===0)focusHeader(toggle);
+      else if(key==='Down'&&page>=pages.length-1)focusTimeline();
+      else {page+=key==='Up'?-1:1;renderPage();}
+      return;
+    }
+    if(showLyrics&&fullOpen&&focused===fullPanel) {
+      if(key==='Up'&&fullSelection===0)focusHeader(fullToggle);
+      else if(key==='Down'&&fullSelection>=fullRows.length-1)focusTimeline();
+      else {fullSelection=Math.max(0,Math.min(fullRows.length-1,fullSelection+(key==='Up'?-1:1)));renderFull();}
+      return;
+    }
+    focusHeader();
   }
   function refresh() {
     ensureLyricsHooks();
@@ -570,7 +629,8 @@ function start() {
   }
 
   let pendingSeek, issuingSeek=false, ownSeek;
-  const waiting=[], nativeRecent=[];
+  const waiting=[],nativeRecent=[],navigationRecent=[],seekOrigins=new WeakMap();
+  let navigationGuard=false;
   const SEEK_DELAY=150, SEEK_TOLERANCE=1.25;
   const seekEvent=caf.events&&caf.events.EventType&&caf.events.EventType.REQUEST_SEEK;
   let observeNative=false;
@@ -646,14 +706,51 @@ function start() {
     const senders=context.getSenders();
     return !Array.isArray(senders)||senders.some(s=>s.id===id);
   }
-  function nativeSeek(event) {
-    const request=event.requestData, s=seekState(), now=Date.now();
-    if(!request||!s||issuingSeek)return;
+  function ownSeekRequest(request,s,now) {
+    return issuingSeek||(ownSeek&&ownSeek.id===s.id&&now-ownSeek.time<SEEK_DELAY&&
+      !Number.isFinite(request.relativeTime)&&Number.isFinite(request.currentTime)&&Math.abs(request.currentTime-ownSeek.target)<.25);
+  }
+  function waitingTimeline(request,s,now) {
+    return waiting.findIndex(t=>t.id===s.id&&now-t.time<=SEEK_DELAY&&matchesNative(request,t));
+  }
+  function rememberNavigation(offset) {
+    if(!navigationGuard)return;
+    const s=seekState(),now=Date.now();
+    if(!s)return;
+    while(navigationRecent.length&&now-navigationRecent[0].time>SEEK_DELAY)navigationRecent.shift();
+    if(navigationRecent.length>=8)navigationRecent.shift();
+    navigationRecent.push({...s,offset,time:now});
+  }
+  function localSource(senderId) {
+    // CAF reserves its local sender ID (default "local"). An absent or unknown
+    // sender ID is never proof of a remote navigation gesture.
+    if(senderId!==(options.localSenderId||'local'))return false;
+    try {
+      if(typeof context.getSenders!=='function')return true;
+      const senders=context.getSenders();
+      return Array.isArray(senders)&&!senders.some(sender=>sender.id===senderId);
+    }catch(_){return false;}
+  }
+  function navigationMatch(request,s,now) {
+    if(waitingTimeline(request,s,now)>=0)return -1;
+    return navigationRecent.findIndex(t=>t.id===s.id&&Math.abs(now-t.time)<=SEEK_DELAY&&matchesNative(request,t));
+  }
+  function couldBeNavigation(request,s) {
+    return matchesNative(request,{...s,offset:-10})||matchesNative(request,{...s,offset:10});
+  }
+  function blockNavigation(request,origin,s,now) {
+    if(origin.state.id!==s.id)return false;
+    if(origin.blocked)return true;
+    if(origin.timeline||!localSource(origin.senderId)||ownSeekRequest(request,s,now))return false;
+    const i=navigationMatch(request,origin.state,now);
+    if(i<0)return false;
+    navigationRecent.splice(i,1);origin.blocked=true;
+    return true;
+  }
+  function observeNativeRequest(event,request,s,now) {
     resetRolling();
-    if(isPhoneSender(event,request))return;
-    if(ownSeek&&ownSeek.id===s.id&&now-ownSeek.time<SEEK_DELAY&&
-        !Number.isFinite(request.relativeTime)&&Number.isFinite(request.currentTime)&&Math.abs(request.currentTime-ownSeek.target)<.25)return;
-    const i=waiting.findIndex(t=>t.id===s.id&&now-t.time<=SEEK_DELAY&&matchesNative(request,t));
+    if(isPhoneSender(event,request)||ownSeekRequest(request,s,now))return;
+    const i=waitingTimeline(request,s,now);
     if(i>=0) {
       const t=waiting.splice(i,1)[0];clearTimeout(t.timer);
       pendingSeek=undefined;
@@ -666,9 +763,56 @@ function start() {
       nativeRecent.push({id:s.id,offset,time:now});
     }
   }
+  function nativeSeek(event) {
+    const request=event.requestData,s=seekState(),now=Date.now();
+    if(!request||typeof request!=='object'||!s||issuingSeek)return;
+    const origin=seekOrigins.get(request)||{state:s,time:now};
+    origin.senderId=event.senderId||request.senderId;origin.event=event;
+    // A real timeline press awaiting CAF always wins over a nearby navigation
+    // key. Mark it before observation removes the DOM fallback ticket.
+    origin.timeline=origin.timeline||waitingTimeline(request,s,now)>=0;
+    seekOrigins.set(request,origin);
+    if(navigationGuard&&(origin.blocked||blockNavigation(request,origin,s,now)))return;
+    if(navigationGuard&&!origin.timeline&&!timelineFocused()&&couldBeNavigation(request,s)&&
+        (!origin.senderId||localSource(origin.senderId))) {
+      // The native message may precede the DOM key. The interceptor handles
+      // this bounded correlation; don't record it as a later timeline seek.
+      origin.deferred=true;return;
+    }
+    observeNativeRequest(event,request,s,now);
+  }
+  function interceptSeek(request) {
+    if(!request||typeof request!=='object')return request;
+    const s=seekState(),now=Date.now();
+    if(!s||ownSeekRequest(request,s,now))return request;
+    const origin=seekOrigins.get(request)||{state:s,time:now,senderId:request.senderId};
+    origin.timeline=origin.timeline||waitingTimeline(request,s,now)>=0;
+    seekOrigins.set(request,origin);
+    if(origin.timeline)return request;
+    if(blockNavigation(request,origin,s,now))return null;
+    // Known connected/other senders are authoritative. For unknown provenance,
+    // a short wait permits REQUEST_SEEK to supply the identity; otherwise pass.
+    if(origin.senderId&&!localSource(origin.senderId))return request;
+    const candidate=navigationMatch(request,origin.state,now)>=0||
+      (!timelineFocused()&&couldBeNavigation(request,origin.state));
+    if(!candidate||typeof setTimeout!=='function')return request;
+    return new Promise(resolve=>setTimeout(()=>{
+      try {
+        const live=seekState(),known=seekOrigins.get(request)||origin;
+        if(live&&live.id===origin.state.id&&blockNavigation(request,known,live,Date.now())){resolve(null);return;}
+      }catch(_){}
+      resolve(request);
+    },SEEK_DELAY));
+  }
   if(seekEvent&&typeof player.addEventListener==='function'&&typeof setTimeout==='function'&&typeof clearTimeout==='function') {
     observeNative=optional('native-seek-listener',()=>player.addEventListener(seekEvent,event=>
       optional('native-seek-event',()=>nativeSeek(event))));
+  }
+  const seekMessage=caf.messages&&caf.messages.MessageType&&caf.messages.MessageType.SEEK;
+  if(seekMessage&&typeof player.setMessageInterceptor==='function') {
+    navigationGuard=optional('navigation-seek-interceptor',()=>player.setMessageInterceptor(seekMessage,request=>{
+      try{return interceptSeek(request);}catch(_){return request;}
+    }));
   }
   function seekControl(offset) {
     const s=seekState();
@@ -687,10 +831,11 @@ function start() {
     },SEEK_DELAY);
     waiting.push(ticket);
   }
-  controlKey=key=>optional('remote-control',()=>{
-    if(key==='Left'||key==='Right')seekControl(key==='Left'?-10:10);
-    else lyricsControl(key);
+  optional('initial-focus',focusTimeline);
+  repeatedControlKey=key=>optional('navigation-repeat',()=>{
+    if((key==='Left'||key==='Right')&&snapshot&&snapshot.mode!=='none'&&activeId()===current&&!timelineFocused())rememberNavigation(key==='Left'?-10:10);
   });
+  controlKey=key=>optional('remote-control',()=>lyricsControl(key));
   // One scheduler: keep the original 400ms metadata/connection refresh, and
   // only sample compact timed text more often for accurate cue transitions.
   let refreshAfter=0;
