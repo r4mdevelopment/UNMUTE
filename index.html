@@ -27,19 +27,24 @@ h1{font-size:4.65vw;letter-spacing:-.14vw;line-height:1.06;margin:1.6vw 0 1vw;di
 #progress{height:100%;width:0;background:#92ffb5}
 .times,footer{display:flex;justify-content:space-between;font-size:1.45vw;font-variant-numeric:tabular-nums;color:#fffc}
 footer{bottom:7vh}
-#trackControls button{display:inline-flex;align-items:center;gap:.65vw;padding:.5vw .7vw;background:transparent;border:0;border-radius:0;color:#fffc;font:500 1.4vw/1.2 Arial,sans-serif}
+#trackControls button{display:inline-flex;align-items:center;gap:.65vw;padding:.55vw .7vw;background:transparent;border:0;border-radius:0;color:#ffffffb8;font:500 1.55vw/1.2 Arial,sans-serif}
 #trackControls button:disabled{opacity:.35}
-#trackControls svg{width:1.55vw;height:1.55vw;margin:0;color:inherit;flex:none}
+#trackControls svg{width:1.75vw;height:1.75vw;margin:0;color:inherit;flex:none}
 audio{display:none}
 
 #lyricsActions{margin-left:auto;display:flex;align-items:center;gap:1.35vw}
-#lyricsToggle,#lyricsFullToggle{display:inline-flex;align-items:center;gap:.6vw;max-width:36vw;min-height:2.7vw;padding:.45vw .65vw;border:0;border-radius:0;background:transparent;color:#fffc;font:500 1.4vw/1.2 Arial,sans-serif;letter-spacing:0;white-space:nowrap;outline:none}
-#lyricsToggle svg,#lyricsFullToggle svg{width:1.7vw;height:1.7vw;margin:0;color:inherit;flex:none}
-/* A short underline identifies remote focus without boxing the whole button. */
+#lyricsToggle,#lyricsFullToggle{display:inline-flex;align-items:center;gap:.6vw;max-width:36vw;min-height:2.7vw;padding:.55vw .65vw;border:0;border-radius:0;background:transparent;color:#ffffffb8;font:500 1.55vw/1.2 Arial,sans-serif;letter-spacing:0;white-space:nowrap;outline:none}
+#lyricsToggle svg,#lyricsFullToggle svg{width:1.85vw;height:1.85vw;margin:0;color:inherit;flex:none}
+/* A broad underline and accent-colored label make remote focus clear at TV viewing distances. */
 #trackControls button,#lyricsActions button{position:relative;outline:none}
-#trackControls button:focus,#lyricsActions button:focus{color:#faf8f3}
+#trackControls button:focus,#lyricsActions button:focus{color:#92ffb5;animation:focus-brighten 140ms ease-out both}
 #trackControls button:focus svg,#lyricsActions button:focus svg{color:#92ffb5}
-#trackControls button:focus::after,#lyricsActions button:focus::after{content:"";position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:1.75vw;height:.18vw;background:#92ffb5}
+#trackControls button:focus::after,#lyricsActions button:focus::after{content:"";position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:76%;height:.3vw;background:linear-gradient(90deg,#92ffb566,#92ffb5 16%,#92ffb5 84%,#92ffb566);pointer-events:none;animation:focus-line-in 220ms cubic-bezier(.2,.8,.2,1) both}
+#trackControls button:focus::before,#lyricsActions button:focus::before{content:"";position:absolute;left:50%;bottom:0;transform:translateX(170%);width:14%;height:.3vw;z-index:1;background:linear-gradient(90deg,transparent,#e1ffed,transparent);pointer-events:none;opacity:0;animation:focus-line-glint 540ms ease-out 160ms both}
+@keyframes focus-brighten{from{opacity:.82}to{opacity:1}}
+@keyframes focus-line-in{from{transform:translateX(-50%) scaleX(.35)}to{transform:translateX(-50%) scaleX(1)}}
+@keyframes focus-line-glint{0%{transform:translateX(-270%);opacity:0}20%,80%{opacity:.6}100%{transform:translateX(170%);opacity:0}}
+@media (prefers-reduced-motion:reduce){#trackControls button:focus,#lyricsActions button:focus,#trackControls button:focus::after,#lyricsActions button:focus::after,#trackControls button:focus::before,#lyricsActions button:focus::before{animation:none}}
 #lyricsPlain:focus{outline:.2vw solid #92ffb5;outline-offset:.25vw}
 main.with-lyrics #art{width:27vw;height:27vw;max-width:58vh;max-height:58vh;flex:none}
 main.with-lyrics #title,main.with-lyrics #artist{display:none}
@@ -181,6 +186,6 @@ main.with-lyrics .track{margin-bottom:.6vw}
   },40000);
 })(window,document);
 </script>
-<script src="receiver.js?v=focus-accent-20261225" onload="unmuteStartup.receiverLoaded()" onerror="unmuteStartup.receiverFailed()"></script>
+<script src="receiver.js?v=focus-contrast-20261225" onload="unmuteStartup.receiverLoaded()" onerror="unmuteStartup.receiverFailed()"></script>
 <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js" onload="unmuteStartup.sdkLoaded()" onerror="unmuteStartup.sdkFailed()"></script>
 </html>
