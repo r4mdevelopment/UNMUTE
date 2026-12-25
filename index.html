@@ -13,15 +13,17 @@ body{position:fixed;inset:0;margin:0;background:#101316;color:#faf8f3;font:2vw A
 /* Animate the wrapper, not the pre-existing blurred artwork. */
 #ambientLayer{position:absolute;inset:-12%;width:124%;height:124%;pointer-events:none;z-index:0;opacity:0}
 #haze{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(75px)}
-#ambientLayer.ambient-ready{opacity:.38;animation:ambient-breathe 22s ease-in-out infinite paused}
+/* The soft light and artwork share one moving surface and one composited animation. */
+#ambientLayer::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 40%,transparent 15%,rgba(16,19,22,.12) 48%,rgba(16,19,22,.36) 100%)}
+#ambientLayer.ambient-ready{opacity:.34;animation:ambient-breathe 15s ease-in-out infinite paused}
 #ambientLayer.ambient-ready.ambient-running{animation-play-state:running}
 @keyframes ambient-breathe{
-  0%,100%{opacity:.38;transform:translate(0,0) scale(1)}
-  36%{opacity:.4;transform:translate(1.15%,-.75%) scale(1.035)}
-  72%{opacity:.3;transform:translate(-1%,.65%) scale(1.018)}
+  0%,100%{opacity:.34;transform:translate(-3%,1%) scale(1.055)}
+  30%{opacity:.44;transform:translate(7.5%,-3.5%) scale(1.12)}
+  65%{opacity:.22;transform:translate(-7.5%,3%) scale(1.10)}
 }
 @media (prefers-reduced-motion:reduce){#ambientLayer.ambient-ready{animation:none}}
-body::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:radial-gradient(ellipse at 30% 43%,rgba(16,19,22,.20),rgba(16,19,22,.31) 57%,rgba(16,19,22,.50) 100%)}
+body::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:radial-gradient(ellipse at 30% 43%,rgba(16,19,22,.28),rgba(16,19,22,.38) 57%,rgba(16,19,22,.55) 100%)}
 header,footer,main{position:absolute;left:7vw;right:7vw;display:flex;align-items:center;z-index:1}
 header{top:8vh;font-size:2.55vw;font-weight:bold;letter-spacing:-.08vw}
 svg{width:3.3vw;margin-right:1vw;color:#92ffb5}
@@ -197,6 +199,6 @@ main.with-lyrics .track{margin-bottom:.6vw}
   },40000);
 })(window,document);
 </script>
-<script src="receiver.js?v=ambient-glow-20261225" onload="unmuteStartup.receiverLoaded()" onerror="unmuteStartup.receiverFailed()"></script>
+<script src="receiver.js?v=ambient-flow-20261225" onload="unmuteStartup.receiverLoaded()" onerror="unmuteStartup.receiverFailed()"></script>
 <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js" onload="unmuteStartup.sdkLoaded()" onerror="unmuteStartup.sdkFailed()"></script>
 </html>
