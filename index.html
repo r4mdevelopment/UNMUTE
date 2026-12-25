@@ -64,7 +64,7 @@ main.with-lyrics .track{margin-bottom:.6vw}
 <header><svg viewBox="0 0 42 38" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19 23 3V35M9 15V24M16 9V29M23 18 39 5V18M31 12V24"/></svg>unmute
 <div id="lyricsActions"><button id="lyricsFullToggle" type="button" aria-controls="lyricsFullPanel" aria-expanded="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 6h13M7 12h13M7 18h13M4 6h.01M4 12h.01M4 18h.01"/></svg><span id="lyricsFullLabel">Весь текст</span></button><button id="lyricsToggle" type="button" aria-controls="lyricsPanel" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><path d="M7 9h10M7 13h7M7 17h4"/></svg><span id="lyricsToggleLabel">Текст</span></button></div></header>
 <main id="player"><img id="art" alt=""><section>
-<small id="state">Google Cast</small><h1 id="title">Готов к трансляции</h1>
+<small id="state">Подключение к Google Cast</small><h1 id="title">Готов к трансляции</h1>
 <div id="artist">Выберите трек на телефоне</div>
 <div id="lyricsPanel" hidden aria-label="Текст трека">
 <div id="lyricsTimed" hidden><div id="lyricsPrevious"></div><div id="lyricsCurrent"></div><div id="lyricsNext"></div></div>
@@ -79,6 +79,59 @@ main.with-lyrics .track{margin-bottom:.6vw}
 </section></main>
 <footer><span>← &nbsp; −10 сек.</span><span>+10 сек. &nbsp; →</span></footer>
 <audio class="castMediaElement" autoplay></audio>
-<script src="receiver.js?v=remote-focus-compat-20261225"></script>
-<script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js" onload="boot()" onerror="boot(true)"></script>
+<script id="unmute-startup">
+(function(w,d){
+  var parsed=false,sdk=false,core=false,setup=false,expected=false,ready=false,media=false,errorCode=null,stage='JS LOAD';
+  function text(id,value){
+    try{var node=d.getElementById(id);if(node){if('textContent' in node)node.textContent=value;else node.innerText=value;}}catch(e){}
+  }
+  function report(code){
+    if(media)return;
+    errorCode=code;
+    text('state','Ошибка запуска Google Cast — '+code);
+    text('title','Не удалось подключиться');
+  }
+  function recover(){
+    if(errorCode){errorCode=null;text('title','Готов к трансляции');}
+    text('state','Ожидание');
+  }
+  var diagnostic={
+    receiverParsed:function(){parsed=true;if(!core)stage='SDK LOAD';},
+    receiverLoaded:function(){if(!parsed)report('JS EXEC');else if(!core)stage='SDK LOAD';},
+    receiverFailed:function(){report('JS LOAD');},
+    sdkLoaded:function(){
+      sdk=true;
+      if(!parsed||typeof w.boot!=='function'){report(errorCode||'JS EXEC');return;}
+      if(!core)stage='BOOT';
+      try{w.boot();}catch(e){if(!core)report('BOOT');}
+    },
+    sdkFailed:function(){
+      if(parsed&&typeof w.boot==='function'){
+        try{w.boot(true);}catch(e){report('SDK LOAD');}
+        if(!core&&!errorCode)report('SDK LOAD');
+      }else report(errorCode||'SDK LOAD');
+    },
+    stage:function(value){if(value==='CONTEXT'||value==='OPTIONS'||value==='START'||value==='SDK')stage=value;},
+    core:function(){core=true;stage='UI';recover();},
+    setup:function(){setup=true;if(errorCode==='UI'&&!media)recover();},
+    readyExpected:function(){expected=true;},
+    ready:function(){ready=true;if(errorCode==='READY'&&!media)recover();},
+    media:function(){media=true;errorCode=null;},
+    failed:function(){errorCode='STARTUP';},
+    isFailure:function(){return errorCode!==null;}
+  };
+  w.unmuteStartup=diagnostic;
+  setTimeout(function(){
+    if(errorCode||media)return;
+    if(!core){
+      if(!parsed)report('JS LOAD');
+      else if(!sdk)report('SDK LOAD');
+      else report(stage);
+    }else if(!setup)report('UI');
+    else if(expected&&!ready)report('READY');
+  },8000);
+})(window,document);
+</script>
+<script src="receiver.js?v=remote-focus-diagnostic-20261225" onload="unmuteStartup.receiverLoaded()" onerror="unmuteStartup.receiverFailed()"></script>
+<script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js" onload="unmuteStartup.sdkLoaded()" onerror="unmuteStartup.sdkFailed()"></script>
 </html>

@@ -156,18 +156,31 @@ function optional(label,fn) {
     return false;
   }
 }
+function startupSignal(method,value) {
+  try {
+    const diagnostic=window.unmuteStartup;
+    if(diagnostic&&typeof diagnostic[method]==='function')diagnostic[method](value);
+  }catch(_){}
+}
+function startupFailureVisible() {
+  try {
+    const diagnostic=window.unmuteStartup;
+    return !!(diagnostic&&typeof diagnostic.isFailure==='function'&&diagnostic.isFailure());
+  }catch(_){return false;}
+}
 function startupFailure(error) {
+  startupSignal('failed');
   const detail=startupStage+' / '+errorClass(error);
   write('state','Ошибка запуска Google Cast — '+detail);
   write('title','Не удалось подключиться');
   if(typeof console!=='undefined'&&console.error)console.error('Unmute TV startup '+detail);
 }
 function start() {
-  startupStage='CONTEXT';
+  startupStage='CONTEXT';startupSignal('stage',startupStage);
   const caf=window.cast.framework;
   const context=caf.CastReceiverContext.getInstance();
   const player=context.getPlayerManager();
-  startupStage='OPTIONS';
+  startupStage='OPTIONS';startupSignal('stage',startupStage);
   const namespace='urn:x-cast:app.unmute.remote';
   const options=new caf.CastReceiverOptions();
   options.customNamespaces={ [namespace]:caf.system.MessageType.STRING, [lyricsNS]:caf.system.MessageType.STRING };
@@ -185,14 +198,19 @@ function start() {
   // READY is best-effort: a synchronous READY while start() is on the stack
   // is handled by the post-start installation. No extension may stop the core.
   optional('ready-listener',()=>{
-    if(eventType&&eventType.READY&&typeof context.addEventListener==='function')
+    if(eventType&&eventType.READY&&typeof context.addEventListener==='function') {
       context.addEventListener(eventType.READY,()=>{
+        startupSignal('ready');
         if(coreStarted){hookAttempts=0;hooksAfter=0;optional('lyrics-hooks',()=>ensureLyricsHooks(true));}
       });
+      startupSignal('readyExpected');
+    }
   });
-  startupStage='START';
+  startupStage='START';startupSignal('stage',startupStage);
   context.start(options);
   coreStarted=true;
+  startupSignal('core');
+  optional('startup-state',()=>write('state','Ожидание'));
 
   let cmd={};
   optional('media-command-enum',()=>{cmd=caf.messages&&caf.messages.Command||{};});
@@ -469,6 +487,7 @@ function start() {
     current=id;
     clearLyrics();
     if (id) {
+      startupSignal('media');
       const media=player.getMediaInformation(), tags=media.metadata||{};
       write('title',tags.title||'Unmute');
       write('artist',tags.artist||tags.albumName||'');
@@ -629,7 +648,8 @@ function start() {
     optional('lyrics-hooks',()=>ensureLyricsHooks());
     syncTrack();
     if(!current) {
-      write('state','Ожидание');write('time','0:00');write('duration','–:––');
+      if(!startupFailureVisible())write('state','Ожидание');
+      write('time','0:00');write('duration','–:––');
       const progress=el('progress');if(progress)progress.style.width='0%';
       return;
     }
@@ -884,6 +904,7 @@ function start() {
       });
     }
   },100);
+  startupSignal('setup');
 }
 function boot(final=false) {
   if(bootAttempted)return;
@@ -901,3 +922,4 @@ function boot(final=false) {
 // SDK script onload boots immediately; window load is a fallback only.
 if(window.cast&&window.cast.framework&&window.cast.framework.CastReceiverContext)boot();
 window.addEventListener('load',()=>boot(true),{once:true});
+startupSignal('receiverParsed');
