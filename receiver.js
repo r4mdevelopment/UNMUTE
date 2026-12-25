@@ -551,6 +551,9 @@ function start() {
         const node=el(imageId); if(node) node.removeAttribute('src');
       }
     }
+    // A lyric callback can synchronize new artwork before the next refresh.
+    // Hide an undecoded or failed cover here too, never animate a stale frame.
+    optional('ambient-motion',refreshAmbient);
   }
   function acceptLyrics(event) {
     syncTrack();
@@ -701,10 +704,18 @@ function start() {
     }
     focusHeader();
   }
+  function refreshAmbient() {
+    const layer=el('ambientLayer'),haze=el('haze');
+    if(!layer||!haze||!layer.classList||typeof layer.classList.toggle!=='function')return;
+    const ready=!!current&&!disconnected&&haze.complete===true&&haze.naturalWidth>0;
+    layer.classList.toggle('ambient-ready',ready);
+    layer.classList.toggle('ambient-running',ready&&!document.hidden&&player.getPlayerState()==='PLAYING');
+  }
   function refresh() {
     optional('lyrics-hooks',()=>ensureLyricsHooks());
     syncTrack();
     optional('track-availability',refreshTracks);
+    optional('ambient-motion',refreshAmbient);
     if(!current) {
       if(!startupFailureVisible())write('state','Ожидание');
       write('time','0:00');write('duration','–:––');
