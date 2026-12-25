@@ -3,6 +3,7 @@ const el = id => document.getElementById(id);
 const clock = seconds => Math.floor(seconds/60) + ':' + String(Math.floor(seconds%60)).padStart(2,'0');
 const lyricsNS = 'urn:x-cast:app.unmute.lyrics';
 const LYRIC_BYTES = 32768;
+const DEFAULT_ACCENT='#92ffb5';
 
 // Installed before CAF loads. Capture both phases of pressed buttons, so a held or
 // duplicated physical key cannot scroll the page or fall through to a CAF listener.
@@ -80,11 +81,22 @@ function utf8Size(value) {
   return total;
 }
 const tidy = text => text.replace(/\r\n?/g,'\n').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g,'').trim();
-function lyricsPayload(raw, id) {
-  if (typeof raw !== 'string' || raw.length>LYRIC_BYTES || utf8Size(raw)>LYRIC_BYTES || !id) return;
-  let value;
-  try { value=JSON.parse(raw); } catch (_) { return; }
-  if (!value || value.v!==1 || value.type!=='lyrics' || value.contentId!==id) return;
+function decodeMessage(raw) {
+  if(typeof raw!=='string'||raw.length>LYRIC_BYTES)return;
+  const bytes=utf8Size(raw);
+  if(bytes>LYRIC_BYTES)return;
+  try {const value=JSON.parse(raw);if(value&&typeof value==='object'&&!Array.isArray(value))return {value,bytes,length:raw.length};}
+  catch(_) {}
+}
+function themePayload(message) {
+  const {value,bytes,length}=message;
+  if(length>2048||bytes>4096||value.v!==1||value.type!=='theme'||Object.keys(value).length!==4||
+      typeof value.contentId!=='string'||!value.contentId||value.contentId.length>1024||
+      typeof value.accent!=='string'||value.accent.length!==7||!/^#[0-9a-f]{6}$/i.test(value.accent))return;
+  return value.accent.toLowerCase();
+}
+function lyricsPayload(value, id) {
+  if (!id || !value || value.v!==1 || value.type!=='lyrics' || value.contentId!==id) return;
   if (value.mode==='none') return {mode:'none'};
   if (value.mode==='plain' && typeof value.text==='string') {
     const text=tidy(value.text);
@@ -195,6 +207,7 @@ function start() {
   const options=new caf.CastReceiverOptions();
   options.customNamespaces={ [namespace]:caf.system.MessageType.STRING, [lyricsNS]:caf.system.MessageType.STRING };
   let current, snapshot, snapshotKey, pages=[], page=0, showLyrics=true;
+  let appliedAccent=DEFAULT_ACCENT,themeSender;
   let fullOpen=false, fullRows=[], fullSelection=-1, fullRenderKey='', fullPlayingIndex=-2;
   let lastHeaderId='lyricsToggle';
   let rollingIndex, rollingPosition, rollingAt=0, rollingEffects=[], rollingGhost;
@@ -555,10 +568,48 @@ function start() {
     // Hide an undecoded or failed cover here too, never animate a stale frame.
     optional('ambient-motion',refreshAmbient);
   }
+  function setThemeAccent(accent,senderId) {
+    if(accent!==appliedAccent) {
+      const root=document.documentElement,style=root&&root.style;
+      if(style&&typeof style.setProperty==='function') {
+        const rgb=[1,3,5].map(i=>parseInt(accent.slice(i,i+2),16));
+        const glint=accent===DEFAULT_ACCENT?'#e1ffed':'#'+rgb.map(c=>Math.round(c+(255-c)*.72).toString(16).padStart(2,'0')).join('');
+        style.setProperty('--accent',accent);
+        style.setProperty('--accent-rgb',rgb.join(','));
+        style.setProperty('--accent-glint',glint);
+        appliedAccent=accent;
+      }
+    }
+    themeSender=typeof senderId==='string'&&senderId?senderId:undefined;
+  }
+  function acceptTheme(message,event) {
+    const accent=themePayload(message);
+    if(!accent||disconnected||message.value.contentId!==activeId())return;
+    if(typeof event.senderId==='string'&&event.senderId) {
+      // A nonempty sender list can reject an obsolete sender. Older CAF may
+      // temporarily report an empty list or not expose lookup at all; the
+      // authenticated namespace, disconnection state and exact ID still apply.
+      try {
+        const senders=typeof context.getSenders==='function'?context.getSenders():undefined;
+        if(Array.isArray(senders)&&senders.length>0&&!senders.some(sender=>sender&&sender.id===event.senderId))return;
+      }catch(_){}
+    }
+    // A theme is a UI-only message. It neither clears lyrics nor requests media.
+    optional('theme-render',()=>setThemeAccent(accent,event.senderId));
+  }
+  function resetThemeIfSessionEnded() {
+    if((appliedAccent===DEFAULT_ACCENT&&!themeSender)||current||typeof context.getSenders!=='function')return;
+    const senders=context.getSenders();
+    if(Array.isArray(senders)&&senders.length===0)setThemeAccent(DEFAULT_ACCENT);
+  }
   function acceptLyrics(event) {
+    const message=decodeMessage(event.data);
+    if(!message)return;
+    if(message.value.type==='theme'){acceptTheme(message,event);return;}
+    if(message.value.type!=='lyrics')return;
     syncTrack();
     if(disconnected) return;
-    const value=lyricsPayload(event.data,current);
+    const value=lyricsPayload(message.value,current);
     if(!value) return;
     const signature=JSON.stringify(value);
     if(signature===snapshotKey) return;
@@ -603,6 +654,7 @@ function start() {
         // No previous text survives a sender disconnect. Other connected senders can refresh it.
         const senders=typeof context.getSenders==='function'?context.getSenders():[];
         disconnected=!Array.isArray(senders)||!senders.some(s=>s.id!==event.senderId);
+        if(disconnected||(themeSender&&themeSender===event.senderId))optional('theme-reset',()=>setThemeAccent(DEFAULT_ACCENT));
         clearLyrics();if(!disconnected)requestLyrics(true);
       })));
   }
@@ -717,6 +769,7 @@ function start() {
     optional('track-availability',refreshTracks);
     optional('ambient-motion',refreshAmbient);
     if(!current) {
+      optional('theme-session-end',resetThemeIfSessionEnded);
       if(!startupFailureVisible())write('state','Ожидание');
       write('time','0:00');write('duration','–:––');
       const progress=el('progress');if(progress)progress.style.width='0%';
