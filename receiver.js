@@ -119,12 +119,19 @@ function plainPages(text) {
   return pages;
 }
 function updateSeekFocus() {
-  const timeline=el('seekTarget'),body=document.body;
-  if(body&&body.classList)body.classList.toggle('seek-focused',!!timeline&&document.activeElement===timeline);
+  // Focus decoration is cosmetic, never a prerequisite for media metadata.
+  try {
+    const timeline=el('seekTarget'),body=document.body;
+    if(body&&body.classList&&typeof body.classList.toggle==='function')
+      body.classList.toggle('seek-focused',!!timeline&&document.activeElement===timeline);
+  }catch(_){}
 }
 function focusWithoutScroll(element) {
-  if (!element || !element.focus) return;
-  try { element.focus({preventScroll:true}); } catch (_) { element.focus(); }
+  try {
+    if(element&&typeof element.focus==='function') {
+      try {element.focus({preventScroll:true});}catch(_){try{element.focus();}catch(_){}}
+    }
+  }catch(_){}
   updateSeekFocus();
 }
 function write(id, text) {
@@ -173,20 +180,28 @@ function start() {
   let requestAttempts=0, requestAfter=0, disconnected=false;
   let lyricsListenerInstalled=false, connectedInstalled=false, disconnectedInstalled=false;
   let hookAttempts=0, hooksAfter=0;
-  const eventType=caf.system.EventType;
+  let eventType;
+  optional('system-event-type',()=>{eventType=caf.system.EventType;});
   // READY is best-effort: a synchronous READY while start() is on the stack
   // is handled by the post-start installation. No extension may stop the core.
-  if(eventType&&eventType.READY&&typeof context.addEventListener==='function') {
-    optional('ready-listener',()=>context.addEventListener(eventType.READY,()=>{
-      if(coreStarted) {hookAttempts=0;hooksAfter=0;ensureLyricsHooks(true);}
-    }));
-  }
+  optional('ready-listener',()=>{
+    if(eventType&&eventType.READY&&typeof context.addEventListener==='function')
+      context.addEventListener(eventType.READY,()=>{
+        if(coreStarted){hookAttempts=0;hooksAfter=0;optional('lyrics-hooks',()=>ensureLyricsHooks(true));}
+      });
+  });
   startupStage='START';
   context.start(options);
   coreStarted=true;
 
-  const cmd=caf.messages&&caf.messages.Command||{};
-  optional('media-commands',()=>player.setSupportedMediaCommands(cmd.PAUSE|cmd.SEEK|cmd.QUEUE_NEXT|cmd.QUEUE_PREV,true));
+  let cmd={};
+  optional('media-command-enum',()=>{cmd=caf.messages&&caf.messages.Command||{};});
+  optional('media-commands',()=>{
+    const flags=[cmd.PAUSE,cmd.SEEK,cmd.QUEUE_NEXT,cmd.QUEUE_PREV];
+    // Leave CAF's default commands intact if the optional enum is unavailable.
+    if(flags.every(Number.isFinite)&&typeof player.setSupportedMediaCommands==='function')
+      player.setSupportedMediaCommands(flags.reduce((mask,flag)=>mask|flag,0),true);
+  });
   const activeId=()=>{
     const media=player.getMediaInformation();
     return player.getPlayerState()!=='IDLE' && media && typeof media.contentId==='string' &&
@@ -212,8 +227,9 @@ function start() {
   function focusTimeline() {focusWithoutScroll(el('seekTarget'));}
   function timelineFocused() {
     const target=el('seekTarget');
-    // Keep legacy fallback only if the page lacks the focusable timeline.
-    return target?document.activeElement===target:!snapshot||snapshot.mode==='none';
+    // With no visible lyrics the timeline is the only control, including
+    // older TVs that cannot apply programmatic focus.
+    return !snapshot||snapshot.mode==='none'||!!target&&document.activeElement===target;
   }
   function renderPanel() {
     const available=!!snapshot && snapshot.mode!=='none';
@@ -522,7 +538,7 @@ function start() {
         clearLyrics();if(!disconnected)requestLyrics(true);
       })));
   }
-  ensureLyricsHooks(true);
+  optional('lyrics-hooks',()=>ensureLyricsHooks(true));
   function toggleLyrics() {
     if(!snapshot||snapshot.mode==='none') return;
     if(activeId()!==current){syncTrack();return;}
@@ -610,7 +626,7 @@ function start() {
     focusHeader();
   }
   function refresh() {
-    ensureLyricsHooks();
+    optional('lyrics-hooks',()=>ensureLyricsHooks());
     syncTrack();
     if(!current) {
       write('state','Ожидание');write('time','0:00');write('duration','–:––');
@@ -626,13 +642,16 @@ function start() {
     const progress=el('progress');if(progress)progress.style.width=(valid?Math.min(100,position*100/total):0)+'%';
     requestLyrics();
     if(showLyrics) syncTimed();
+    ensureNavigationGuard();
   }
 
   let pendingSeek, issuingSeek=false, ownSeek;
-  const waiting=[],nativeRecent=[],navigationRecent=[],seekOrigins=new WeakMap();
-  let navigationGuard=false;
+  const waiting=[],nativeRecent=[],navigationRecent=[];
+  let seekOrigins,navigationGuard=false,navigationGuardAttempted=false;
+  optional('navigation-origin-map',()=>{
+    if(typeof WeakMap==='function')seekOrigins=new WeakMap();
+  });
   const SEEK_DELAY=150, SEEK_TOLERANCE=1.25;
-  const seekEvent=caf.events&&caf.events.EventType&&caf.events.EventType.REQUEST_SEEK;
   let observeNative=false;
   function seekState() {
     const state=player.getPlayerState(), media=player.getMediaInformation();
@@ -714,6 +733,7 @@ function start() {
     return waiting.findIndex(t=>t.id===s.id&&now-t.time<=SEEK_DELAY&&matchesNative(request,t));
   }
   function rememberNavigation(offset) {
+    ensureNavigationGuard();
     if(!navigationGuard)return;
     const s=seekState(),now=Date.now();
     if(!s)return;
@@ -766,6 +786,7 @@ function start() {
   function nativeSeek(event) {
     const request=event.requestData,s=seekState(),now=Date.now();
     if(!request||typeof request!=='object'||!s||issuingSeek)return;
+    if(!seekOrigins){observeNativeRequest(event,request,s,now);return;}
     const origin=seekOrigins.get(request)||{state:s,time:now};
     origin.senderId=event.senderId||request.senderId;origin.event=event;
     // A real timeline press awaiting CAF always wins over a nearby navigation
@@ -804,15 +825,29 @@ function start() {
       resolve(request);
     },SEEK_DELAY));
   }
-  if(seekEvent&&typeof player.addEventListener==='function'&&typeof setTimeout==='function'&&typeof clearTimeout==='function') {
-    observeNative=optional('native-seek-listener',()=>player.addEventListener(seekEvent,event=>
-      optional('native-seek-event',()=>nativeSeek(event))));
-  }
-  const seekMessage=caf.messages&&caf.messages.MessageType&&caf.messages.MessageType.SEEK;
-  if(seekMessage&&typeof player.setMessageInterceptor==='function') {
-    navigationGuard=optional('navigation-seek-interceptor',()=>player.setMessageInterceptor(seekMessage,request=>{
-      try{return interceptSeek(request);}catch(_){return request;}
-    }));
+  optional('native-seek-listener',()=>{
+    const seekEvent=caf.events&&caf.events.EventType&&caf.events.EventType.REQUEST_SEEK;
+    if(seekEvent&&typeof player.addEventListener==='function'&&typeof setTimeout==='function'&&typeof clearTimeout==='function') {
+      player.addEventListener(seekEvent,event=>optional('native-seek-event',()=>nativeSeek(event)));
+      observeNative=true;
+    }
+  });
+  function ensureNavigationGuard() {
+    if(navigationGuardAttempted||!seekOrigins||!current)return;
+    // The local navigation guard is only useful for a loaded, seekable item.
+    // Do not register new optional CAF interceptors while the phone connects.
+    optional('navigation-seek-interceptor',()=>{
+      const active=seekState();
+      if(!active||active.id!==current)return;
+      navigationGuardAttempted=true;
+      const seekMessage=caf.messages&&caf.messages.MessageType&&caf.messages.MessageType.SEEK;
+      if(seekMessage&&typeof player.setMessageInterceptor==='function') {
+        player.setMessageInterceptor(seekMessage,request=>{
+          try{return interceptSeek(request);}catch(_){return request;}
+        });
+        navigationGuard=true;
+      }
+    });
   }
   function seekControl(offset) {
     const s=seekState();
